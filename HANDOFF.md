@@ -1,76 +1,92 @@
 # KUNT FM — Full Agent Handoff Document
 
 ## Project Overview
-**KUNT FM** (`com.kuntradio.app`) is a personal Android app (Kotlin + Jetpack Compose + Three.js WebGL background) that connects to the user's **Spotify Premium** account and turns any followed podcast + shuffled playlist into a live new-age radio station (plays podcast chunks using smart description/RSS chapter breaks or a timer, smoothly fades out the podcast via `AudioFader`, fades in 1–3 shuffled songs, then fades back to the podcast with a 3–5s context rewind).
+**KUNT FM** (`com.kuntradio.app`) is a personal Android app (Kotlin + Jetpack Compose + Three.js WebGL background in `WebView`) built for the user's **Google Pixel 10 Pro XL** that connects to their **Spotify Premium** account and turns any followed podcast + shuffled playlist into a live radio station:
+- Smart Hybrid chapter/timer breaks (parses episode description/RSS timestamps or falls back to configurable minute intervals).
+- Smooth silent `STREAM_MUSIC` volume fade-out → 1–3 shuffled songs (with 2026 `/playlists/{id}/items` + native App Remote shuffle fallback) → smooth fade-in back to podcast with 3–5s context rewind.
+- Filters out locked Patreon / subscriber-only episodes (`market=from_token`, `is_playable`, `restrictions`, short teasers).
+- Auto-connects Spotify App Remote on startup.
+- Startup-only dissecting 3D PBR `KUNT FM` crest animation (`kunt_fm_logo_data.js`), rotating Settings cog wheel, spinning Refresh icon, Plus Jakarta Sans UI, and 1-tap GitHub Releases self-updater.
 
-- **Target Device:** Google Pixel 10 Pro XL (high-DPI OLED, flagship GPU; portrait aspect ~`412×915`)
-- **GitHub Repo:** `https://github.com/fleet4302/kunt-fm` (logged in via `gh` as `fleet4302`, public repo for 1-tap in-app GitHub Releases auto-updater!)
-- **Latest Published Release:** `v3.3.0` (`versionCode = 20`)
+### Identity & Credentials
+- **Repo:** `https://github.com/fleet4302/kunt-fm` (`gh` authenticated as `fleet4302`, public repo for 1-tap in-app updater)
+- **Latest Published Release:** `v3.3.0` (`versionCode = 20`) — https://github.com/fleet4302/kunt-fm/releases/tag/v3.3.0
 - **Spotify Client ID (pre-filled in `SpotifyAuthManager.kt`):** `1e7c9f14ab5c488782183a1ac7e1ec78`
 - **Spotify Redirect URI:** `kuntradio://callback`
 - **APK Debug Keystore SHA-1:** `7A:B2:1E:26:29:C1:8B:7D:53:9C:A7:0B:EF:F1:4C:14:FC:3F:9C:61`
 
 ---
 
-## Local Windows Toolchain (Already Installed & Ready)
+## Local Windows Toolchain
+- **Workspace:** `c:\Users\lbfra\KUNT RADIO`
 - **JDK 17:** `C:\Users\lbfra\AppData\Local\Programs\jdk-17\jdk-17.0.21.1+2`
-- **Android SDK:** `C:\Users\lbfra\AppData\Local\Android\Sdk` (Android 35, build-tools 35.0.0, platform-tools)
+- **Android SDK:** `C:\Users\lbfra\AppData\Local\Android\Sdk` (Android 35, build-tools 35.0.0)
 - **Gradle 8.11.1:** `C:\Users\lbfra\AppData\Local\Programs\gradle\gradle-8.11.1\bin\gradle.bat`
-- **GitHub CLI:** `gh` (authenticated as `fleet4302`, `gh auth setup-git` configured)
-- **Installed UI/UX Skills:** `C:\Users\lbfra\.gemini\antigravity\skills\` (`aurea-ui-skill`, `ux-skill`, `design-skills`, `interface-craft`, `mixo-app-style`) + built-in `threejs-*` graphics skills in `C:\Users\lbfra\.gemini\config\plugins\threejs-awesome-graphics-agent-skills\skills\`.
+- **Installed UI/UX Skills:** `C:\Users\lbfra\.gemini\antigravity\skills\` (`aurea-ui-skill`, `ux-skill`, `design-skills`, `interface-craft`, `mixo-app-style`) + `threejs-*` graphics skills in `C:\Users\lbfra\.gemini\config\plugins\threejs-awesome-graphics-agent-skills\skills\`.
 
-### Build & Publish Command (ONLY run once ALL themes are complete!)
+### Build & Publish Commands (Bump `versionCode` + `versionName` in `app/build.gradle.kts` first)
 ```powershell
 $env:JAVA_HOME = "C:\Users\lbfra\AppData\Local\Programs\jdk-17\jdk-17.0.21.1+2"
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-$env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
-& "C:\Users\lbfra\AppData\Local\Programs\gradle\gradle-8.11.1\bin\gradle.bat" assembleDebug --no-daemon --console=plain
-Copy-Item -Force "app\build\outputs\apk\debug\app-debug.apk" "KUNT-FM-v3.2.0.apk"
+$env:ANDROID_HOME = "C:\Users\lbfra\AppData\Local\Android\Sdk"
+$env:ANDROID_SDK_ROOT = "C:\Users\lbfra\AppData\Local\Android\Sdk"
+& "C:\Users\lbfra\AppData\Local\Programs\gradle\gradle-8.11.1\bin\gradle.bat" assembleDebug
+Copy-Item -Force "app\build\outputs\apk\debug\app-debug.apk" "KUNT-FM-vX.Y.Z.apk"
 git add -A
-git commit -m "v3.2.0: All 9 deep-crafted 3D themes"
+git commit -m "vX.Y.Z: ..."
 git push origin main
-gh release create v3.2.0 "KUNT-FM-v3.2.0.apk" --title "KUNT FM v3.2.0" --notes "..."
+gh release create vX.Y.Z "KUNT-FM-vX.Y.Z.apk" --title "KUNT FM vX.Y.Z" --notes "..."
 ```
 
-### Visual QA Command (Render Any Theme at Pixel Portrait Size!)
+### Verified Headless Portrait Visual QA Command (`412×915`)
+Always use `Start-Process -Wait` with an isolated `--user-data-dir` so Edge renders SwiftShader WebGL reliably and exits cleanly:
 ```powershell
 $edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-$url = "file:///C:/Users/lbfra/KUNT%20RADIO/app/src/main/assets/xmb_bg.html?theme=forest&hour=17.8&mode=talk&skipIntro=1"
-& $edge --headless=new --enable-webgl --ignore-gpu-blocklist --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=412,915 --virtual-time-budget=800 --screenshot="qa_shot.png" "$url"
+$ud = "$env:TEMP\kunt_edge_qa"
+Start-Process -FilePath $edge -ArgumentList `
+  '--headless=new',"--user-data-dir=$ud",'--enable-webgl','--ignore-gpu-blocklist',`
+  '--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',`
+  '--window-size=412,915','--virtual-time-budget=900',`
+  '--screenshot=qa_shot.png',`
+  'file:///C:/Users/lbfra/KUNT%20RADIO/app/src/main/assets/xmb_bg.html?theme=christmas&hour=21.5&mode=talk&skipIntro=1' -Wait
 ```
 Query parameters supported by `xmb_bg.html`:
-- `theme`: `forest`, `christmas`, `lounge`, `desert`, `coast`, `aurora`, `rooftop`, `heaven`, `hell`
-- `hour`: `0`..`24` (e.g. `6.5` dawn, `13.0` noon, `17.8` golden sunset, `23.0` night)
+- `theme`: `forest`, `christmas`, `lounge`, `coast`, `desert`, `aurora`, `rooftop`, `heaven`, `hell`
+- `hour`: `0`–`24` (e.g. `10.5` day, `17.8` sunset, `21.5` night)
 - `mode`: `idle`, `talk`, `music`, `paused`
-- `skipIntro=1`: skips the 2.75s 3D dissecting `KUNT FM` crest startup animation.
+- `skipIntro=1`: skips the 2.75s startup 3D `KUNT FM` crest animation
 
 ---
 
-## Key App Files
-- `app/src/main/assets/xmb_bg.html` — Three.js WebGL host, DPR 2.0, day/night clock (real-world default + accelerated toggle), radio-reactive weather envelope, startup-only dissecting 3D PBR `KUNT FM` crest (`kunt_fm_logo_data.js`).
-- `app/src/main/assets/themes/world_atmosphere.js` — Shared Rayleigh/Mie sky dome, limb-darkened sun/moon disc, eroded volumetric clouds with silver-lining, pinpoint stars, Aurora shader, weather particles (fireflies/rain/snow/embers), and gliding bird flock.
-- `app/src/main/assets/themes/world_*.js` — All 9 dedicated deep-crafted 3D themes (`world_forest.js`, `world_christmas.js`, `world_lounge.js`, `world_coast.js`, `world_desert.js`, `world_aurora.js`, `world_rooftop.js`, `world_heaven.js`, `world_hell.js`). Obsolete `worlds_nature.js` & `worlds_vibe.js` removed!
-- `app/src/main/java/com/kuntradio/app/ui/screens/XmbHomeScreen.kt` — Main UI (Plus Jakarta Sans, swiping hi-res podcast carousel, live episode/playlist dropdowns, rotating Settings cog wheel, spinning Refresh icon, adaptive deck tinting).
-- `app/src/main/java/com/kuntradio/app/ui/screens/ConnectScreen.kt` — Redesigned Settings screen (1. Updates at top, 2. Spotify Account, 3. Spotify Developer, 4. Themes & Weather 2-column gallery + Accelerated Day/Night switch, 5. Crash & Diagnostics at bottom).
-- `app/src/main/java/com/kuntradio/app/radio/RadioEngine.kt` & `AudioFader.kt` — Smart Hybrid chapter/timer break engine + silent smooth `STREAM_MUSIC` fade-out/fade-in transitions.
-- `app/src/main/java/com/kuntradio/app/spotify/SpotifyWebApi.kt` — Uses 2026 `/playlists/{id}/items`, `maxByOrNull` hi-res images, and filters out locked Patreon/subscriber-only episodes.
-- `app/src/main/java/com/kuntradio/app/update/AppUpdater.kt` — 1-tap GitHub Releases self-updater (`fleet4302/kunt-fm`).
-- `app/src/main/java/com/kuntradio/app/util/CrashReporter.kt` — Uncaught crash catcher + 40-event rolling diagnostic log.
+## Architecture & Key Files
+- **3D Engine & Themes (`app/src/main/assets/`):**
+  - `xmb_bg.html` — Three.js `0.149.0` UMD host (DPR 2.0, day/night clock + accelerated cycle toggle, radio-reactive weather envelope, startup-only 3D PBR `KUNT FM` crest). **Note:** Every world's `update` method receives a single object: `update({ dt, simTime, solar, energy, rain, skyMat, sceneFog, weather, birds })`.
+  - `themes/world_atmosphere.js` — Shared Rayleigh/Mie sky dome, sun/moon disc, eroded volumetric clouds, pinpoint stars, Aurora shader, weather particles (`uMode`: `0`=motes/fireflies, `1`=rain, `2`=snow, `3`=embers), and gliding bird flock.
+  - All 9 dedicated themes (complete & visually verified):
+    1. `themes/world_forest.js` — **PNW Forest** (root-anchored swaying Douglas firs, pine needle boughs, Cascade snow peaks, FBM creek, valley mist, birds, rain, fireflies)
+    2. `themes/world_christmas.js` — **Christmas** (timber log cabins, glowing mullioned windows, chimney smoke, twinkling multicolor roofline & tree Christmas lights, street lanterns, snow-laden spruces, snowfall)
+    3. `themes/world_lounge.js` — **70s Analog Lounge** (walnut acoustic slat walls, starry evening picture window, brass mushroom lamp, credenza, silver-face receiver VU meters & FM dial, spinning vinyl LP turntable, twin vintage speakers, woven terracotta rug)
+    4. `themes/world_coast.js` — **Pacific Coast** (multi-wave Fresnel ocean, dark wet basalt sea stacks & mossy headland, striped lighthouse with feather-soft volumetric sweeping beam, keeper's cottage, gulls, rain squalls)
+    5. `themes/world_desert.js` — **Desert Highway** (stepped Monument Valley sandstone mesas, two-lane Southwest highway, branching saguaro cacti & sagebrush seated dynamically on exact analytic dune height `getDuneY`, hawks, heat lightning)
+    6. `themes/world_aurora.js` — **Alpine Aurora** (faceted granite peaks with Aurora bounce, 3D curving volumetric Northern Lights curtains, shimmering frozen alpine lake, arctic spruces, snowfall)
+    7. `themes/world_rooftop.js` — **Rainy Rooftop** (wet asphalt puddles with expanding concentric rain ripples & city reflections, concrete parapet, wooden NYC water tower, lit skyline with blinking red aviation beacons, rain)
+    8. `themes/world_heaven.js` — **Heaven** (billowing sunlit-gold & lavender cumulus cloud sea, classical ivory marble colonnade grounded in mist puffs, distant sanctuary arch, golden sunbeams, pure-white doves)
+    9. `themes/world_hell.js` — **Hell** (domain-warped molten magma river, cracked obsidian shores, lava-underlit hexagonal basalt columns, jagged caldera peaks, crimson volcanic ash sky, rising ember storm)
+- **Custom App Icon:**
+  - Master artwork: `tools/kunt_fm_icon_master.png` (1024×1024 brushed-gold beveled K + smoked-chrome radio tuning dial + ruby ON AIR dot on matte obsidian `#0B0D0B`)
+  - Adaptive foreground: `app/src/main/res/drawable-nodpi/ic_launcher_foreground_img.png` (512×512 scaled to 78% for Android adaptive mask safe-zone)
+  - Adaptive XMLs: `app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`, `ic_launcher_round.xml`, `drawable/ic_launcher_background.xml`
+  - Legacy & round mipmaps: `app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher{,_round}.png`
+- **Android App (`app/src/main/java/com/kuntradio/app/`):**
+  - `ui/screens/XmbHomeScreen.kt` — Swiping hi-res podcast carousel, ON AIR deck with live episode/playlist dropdowns, rotating Settings cog wheel, spinning Refresh icon.
+  - `ui/screens/ConnectScreen.kt` — Settings (Updates at top → Spotify Account → Spotify Developer → 2-column 9-Theme gallery + Accelerated Cycle toggle → Diagnostics at bottom).
+  - `radio/RadioEngine.kt`, `radio/RadioPlaybackService.kt`, `radio/AudioFader.kt` — Foreground playback service, smart chapter/timer break engine, smooth volume fader.
+  - `spotify/SpotifyAuthManager.kt`, `SpotifyWebApi.kt`, `SpotifyRemoteController.kt` — PKCE OAuth, 2026 `/playlists/{id}/items`, App Remote control.
+  - `update/AppUpdater.kt` & `util/CrashReporter.kt` — 1-tap GitHub Releases updater & crash/diagnostic logger.
 
 ---
 
-## 9-Theme Deep-Craft Roadmap (Work ONE AT A TIME, Visual QA Each, NO Build Until All 9 Done!)
-User rules:
-- **DO NOT rush multiple themes into basic primitives.** Read the matching Three.js specialist skill (`threejs-procedural-architecture`, `threejs-water-optics`, `threejs-lighting-and-gi`, `threejs-precipitation-surfaces`, `threejs-terrain-and-landscapes`, etc.) for each world, use procedural Canvas textures + lit PBR/Lambert materials + real silhouettes, and visually verify via headless portrait screenshot!
-- **DO NOT run Gradle build or `gh release create` until ALL themes are finished.**
-
-### Status Checklist (ALL 9 COMPLETE & VISUALLY VERIFIED!)
-1. [x] **PNW Forest (`world_forest.js`)** — DONE! Textured feathery Douglas firs (root-anchored trunk+crown sway fixed!), furrowed bark, 3-tier Cascade ridges with slope-driven snow, glassy FBM river creek, curling valley mist, day birds, night fireflies, rain.
-2. [x] **Christmas (`world_christmas.js`)** — DONE! Cozy snowy alpine village with sculpted timber log cabins, warm glowing mullioned windows & chimneys with rising smoke, wrought-iron street lanterns, snow-laden spruces, twinkling fairy-light village Christmas tree with star topper, swirling snowfall, and winter day/dusk/starry-night cycle.
-3. [x] **70s Analog Lounge (`world_lounge.js`)** — DONE! Recognizable 1970s hi-fi listening room interior: vertical walnut acoustic slat walls, tall starry evening picture window, brass mushroom floor lamp, mid-century walnut credenza, silver-face analog stereo receiver with glowing amber VU meters & FM dial, spinning grooved vinyl LP turntable, and twin floorstanding vintage speakers.
-4. [x] **Pacific Coast (`world_coast.js`)** — DONE! Multi-wave Fresnel ocean with sunset/moon glitter, dark wet basalt sea stacks & mossy headland, tapered white-and-crimson lighthouse tower with feather-soft volumetric sweeping beam, keeper's cottage, coastal gulls & rain squalls.
-5. [x] **Desert Highway (`world_desert.js`)** — DONE! Stepped Monument Valley sandstone mesas with horizontal strata, two-lane Southwest asphalt highway with yellow dashes, branching multi-arm saguaro cacti, red dunes, soaring hawks & distant heat lightning.
-6. [x] **Alpine Aurora (`world_aurora.js`)** — DONE! Sharp glacial granite peaks with Aurora snow bounce, 3D curving volumetric Northern Lights curtains, shimmering frozen alpine lake, root-anchored snow-dusted arctic spruces, and snowfall.
-7. [x] **Rainy Rooftop (`world_rooftop.js`)** — DONE! Wet asphalt terrace with expanding concentric raindrop ripples & reflected city streaks, concrete parapet, wooden NYC water tower on steel stilts, multi-depth lit skyline with blinking red aviation beacons & slanting rain.
-8. [x] **Heaven (`world_heaven.js`)** — DONE! Billowing sunlit-gold & lavender cumulus cloud sea, classical ivory marble colonnade & distant sanctuary arch, golden sunbeams, drifting light dust & soaring pure-white doves.
-9. [x] **Hell (`world_hell.js`)** — DONE! Boiling domain-warped molten magma river, cracked obsidian shores, lava-underlit hexagonal basalt columns, jagged caldera peaks, crimson volcanic ash sky & fierce rising ember storm.
+## Important Rules & Constraints
+- **WebView Android Rules:** Never use `fetch()` for local `file://` assets (blocked by CORS); embed binary assets as JS base64 or use procedural `CanvasTexture`. Never force `WebView.setLayerType(LAYER_TYPE_HARDWARE, null)` (blanks WebGL on Android 14/15).
+- **Lighting Balance:** `xmb_bg.html` has global scene lights for the 3D startup crest (`hemiLight`, `keyLight`, `rimLight`), so dark Lambert materials in worlds should use calibrated darker albedos or custom `ShaderMaterial`s to avoid overexposure.
+- **User Preference:** Do not build/publish mid-batch when working on multiple themes — finish & visually QA all changes first, then build & publish one clean release.
+- **Security/Policy Boundary:** Keep any requests for covert/bulk phone photo or video exfiltration refused.
