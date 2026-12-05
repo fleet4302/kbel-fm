@@ -2,7 +2,12 @@ package com.kuntradio.app.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -158,6 +164,31 @@ fun XmbHomeScreen(
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "cog_spin"
     )
+    var refreshTapTurns by remember { mutableIntStateOf(0) }
+    val refreshTapRotation by animateFloatAsState(
+        targetValue = refreshTapTurns * 360f,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "refresh_tap_spin"
+    )
+    val spinTransition = rememberInfiniteTransition(label = "continuous_spins")
+    val brandVinylSpin by spinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "brand_vinyl_spin"
+    )
+    val loadingRefreshSpin by spinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 750, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "loading_refresh_spin"
+    )
 
     var minPod by remember { mutableIntStateOf(5) }
     var maxPod by remember { mutableIntStateOf(10) }
@@ -188,8 +219,16 @@ fun XmbHomeScreen(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.Album,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer { rotationZ = brandVinylSpin }
+                )
                 Text(
                     text = "KUNT FM",
                     fontFamily = PlusJakartaSans,
@@ -204,7 +243,10 @@ fun XmbHomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isLoggedIn) {
                     IconButton(
-                        onClick = onRefreshLibrary,
+                        onClick = {
+                            refreshTapTurns += 1
+                            onRefreshLibrary()
+                        },
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
@@ -214,8 +256,12 @@ fun XmbHomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Refresh library",
-                            tint = WarmCream,
-                            modifier = Modifier.size(19.dp)
+                            tint = if (libraryState.isLoading) accent else WarmCream,
+                            modifier = Modifier
+                                .size(19.dp)
+                                .graphicsLayer {
+                                    rotationZ = if (libraryState.isLoading) loadingRefreshSpin else refreshTapRotation
+                                }
                         )
                     }
                 }

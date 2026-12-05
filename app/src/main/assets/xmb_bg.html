@@ -23,6 +23,7 @@
 <body>
 <script src="three.min.js"></script>
 <script src="GLTFLoader.js"></script>
+<script src="kunt_fm_logo_data.js"></script>
 <script>
 (function () {
   function getViewport() {
@@ -308,23 +309,26 @@
   scene.add(rimLight);
 
   const emblemPivot = new THREE.Group();
-  emblemPivot.position.set(0, 1.88, 0.35);
+  emblemPivot.position.set(0, 2.02, 0.45);
   scene.add(emblemPivot);
 
-  if (typeof THREE.GLTFLoader === "function") {
-    const loader = new THREE.GLTFLoader();
-    loader.load(
-      "kunt_fm_logo.glb",
-      function (gltf) {
-        const model = gltf.scene;
-        model.scale.setScalar(0.68);
-        emblemPivot.add(model);
-      },
-      undefined,
-      function () {
-        // Fallback silently if GLB fails to load
-      }
-    );
+  if (typeof THREE.GLTFLoader === "function" && window.KUNT_FM_GLB_B64) {
+    try {
+      const raw = atob(window.KUNT_FM_GLB_B64);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      const loader = new THREE.GLTFLoader();
+      loader.parse(
+        bytes.buffer,
+        "",
+        function (gltf) {
+          const model = gltf.scene;
+          model.scale.setScalar(0.54);
+          emblemPivot.add(model);
+        },
+        function () {}
+      );
+    } catch (e) {}
   }
 
   window.setVisualTheme = function (themeId) {
@@ -405,9 +409,9 @@
 
     // Gentle 3D Blender emblem breathing, theme-matched rim lighting & swipe inertia
     rimLight.color.copy(curHaze);
-    emblemPivot.rotation.y = Math.sin(simTime * 0.55) * 0.38 + camDriftX * 1.15;
-    emblemPivot.rotation.x = Math.cos(simTime * 0.42) * 0.10;
-    emblemPivot.position.y = 1.88 + Math.sin(simTime * 0.85) * 0.045;
+    emblemPivot.rotation.y = simTime * 0.55 + camDriftX * 1.25;
+    emblemPivot.rotation.x = Math.cos(simTime * 0.42) * 0.12;
+    emblemPivot.position.y = 2.02 + Math.sin(simTime * 0.85) * 0.04;
 
     for (let i = 0; i < treeCount; i++) {
       const t = trees[i];
