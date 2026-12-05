@@ -86,6 +86,13 @@ class KuntRadioViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         if (authState.value.isLoggedIn) {
             refreshProfileAndLibrary()
+            autoConnectRemoteSilently()
+        }
+    }
+
+    private fun autoConnectRemoteSilently() {
+        viewModelScope.launch {
+            runCatching { app.remoteController.ensureConnected() }
         }
     }
 
@@ -103,6 +110,7 @@ class KuntRadioViewModel(application: Application) : AndroidViewModel(applicatio
             if (res.isSuccess) {
                 _events.send(UiEvent.Toast("Spotify connected"))
                 refreshProfileAndLibrary()
+                autoConnectRemoteSilently()
             } else {
                 _events.send(UiEvent.Toast(res.exceptionOrNull()?.message ?: "Login failed"))
             }

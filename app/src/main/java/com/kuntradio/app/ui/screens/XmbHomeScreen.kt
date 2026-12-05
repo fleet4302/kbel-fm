@@ -221,14 +221,8 @@ fun XmbHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Album,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .graphicsLayer { rotationZ = brandVinylSpin }
-                )
+                // Transparent slot in the top-left where the live spinning 3D PBR crest rests
+                Spacer(Modifier.size(34.dp))
                 Text(
                     text = "KUNT FM",
                     fontFamily = PlusJakartaSans,

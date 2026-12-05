@@ -309,8 +309,18 @@
   scene.add(rimLight);
 
   const emblemPivot = new THREE.Group();
-  emblemPivot.position.set(0, 2.02, 0.45);
+  emblemPivot.position.set(0, 0.45, 0.65);
   scene.add(emblemPivot);
+
+  let goldNode = null;
+  let chromeNode = null;
+  let ivoryNode = null;
+  let rubyNode = null;
+  let introTime = 0.0;
+
+  window.skipStartupIntro = function () {
+    if (introTime < 2.25) introTime = 2.25;
+  };
 
   if (typeof THREE.GLTFLoader === "function" && window.KUNT_FM_GLB_B64) {
     try {
@@ -323,7 +333,10 @@
         "",
         function (gltf) {
           const model = gltf.scene;
-          model.scale.setScalar(0.54);
+          goldNode = model.getObjectByName("BrushedGold") || null;
+          chromeNode = model.getObjectByName("SmokedChrome") || null;
+          ivoryNode = model.getObjectByName("WarmIvory") || null;
+          rubyNode = model.getObjectByName("TallyRuby") || null;
           emblemPivot.add(model);
         },
         function () {}
@@ -407,11 +420,60 @@
     moteMat.uniforms.uTime.value = simTime;
     moteMat.uniforms.uEnergy.value = curEnergy;
 
-    // Gentle 3D Blender emblem breathing, theme-matched rim lighting & swipe inertia
+    // 3D Startup Dissection -> K Reveal -> Fly-to-Top-Left Corner Animation
     rimLight.color.copy(curHaze);
-    emblemPivot.rotation.y = simTime * 0.55 + camDriftX * 1.25;
-    emblemPivot.rotation.x = Math.cos(simTime * 0.42) * 0.12;
-    emblemPivot.position.y = 2.02 + Math.sin(simTime * 0.85) * 0.04;
+    introTime += dt;
+
+    // Exact top-left corner in world space at z = 0.65 for any phone aspect ratio
+    const distToEmblem = camera.position.z - 0.65;
+    const halfVisY = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * distToEmblem;
+    const halfVisX = halfVisY * (lastW / lastH);
+    const homeX = -halfVisX * 0.80;
+    const homeY = halfVisY * 0.805;
+
+    // Phase 1 (0.0 -> 1.25s): Dissected parts open & assemble around the K monogram
+    const assembleT = Math.min(1.0, introTime / 1.25);
+    const openAmt = Math.pow(1.0 - assembleT, 2.4); // 1.0 -> 0.0 smoothly
+
+    if (goldNode) {
+      goldNode.position.set(0, openAmt * 0.25, openAmt * 1.15);
+      goldNode.rotation.set(openAmt * 1.35, -openAmt * 1.1, openAmt * 0.65);
+      goldNode.scale.setScalar(1.0 + openAmt * 0.45);
+    }
+    if (chromeNode) {
+      chromeNode.position.set(0, -openAmt * 0.22, -openAmt * 1.15);
+      chromeNode.rotation.set(-openAmt * 1.1, openAmt * 1.4, -openAmt * 0.5);
+      chromeNode.scale.setScalar(1.0 + openAmt * 0.32);
+    }
+    if (rubyNode) {
+      rubyNode.position.set(0, openAmt * 0.85, openAmt * 0.55);
+      rubyNode.scale.setScalar(0.4 + assembleT * 0.6);
+    }
+    if (ivoryNode) {
+      // K monogram pushes forward cleanly as outer rings open around it
+      const kReveal = Math.min(1.0, Math.max(0.0, (introTime - 0.18) / 0.85));
+      const kEase = 1.0 - Math.pow(1.0 - kReveal, 3.0);
+      ivoryNode.position.set(0, 0, (1.0 - kEase) * -0.8);
+      ivoryNode.scale.setScalar(0.25 + kEase * 0.75);
+      ivoryNode.rotation.y = (1.0 - kEase) * Math.PI * 0.85;
+    }
+
+    // Phase 3 (2.25 -> 2.95s): Fly smoothly from center into Top-Left corner
+    const flyRaw = Math.min(1.0, Math.max(0.0, (introTime - 2.25) / 0.70));
+    const flyEase = flyRaw * flyRaw * (3.0 - 2.0 * flyRaw);
+
+    const curX = THREE.MathUtils.lerp(0.0, homeX, flyEase);
+    const curY = THREE.MathUtils.lerp(0.42, homeY, flyEase);
+    const curScale = THREE.MathUtils.lerp(0.86, 0.23, flyEase);
+
+    emblemPivot.position.set(
+      curX,
+      curY + Math.sin(simTime * 0.9) * (0.015 * flyEase + 0.03 * (1.0 - flyEase)),
+      0.65
+    );
+    emblemPivot.scale.setScalar(curScale);
+    emblemPivot.rotation.y = simTime * 0.65 + camDriftX * 1.25;
+    emblemPivot.rotation.x = Math.cos(simTime * 0.45) * 0.12;
 
     for (let i = 0; i < treeCount; i++) {
       const t = trees[i];

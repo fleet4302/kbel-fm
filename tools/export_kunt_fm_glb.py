@@ -160,6 +160,8 @@ def export_glb(out_path):
         })
         return idx
 
+    nodes = []
+    meshes = []
     for mat_idx, (name, (verts, norms, indices), base_col, metallic, roughness, emissive) in enumerate(parts):
         materials.append({
             "name": name,
@@ -207,11 +209,16 @@ def export_glb(out_path):
             "type": "SCALAR"
         })
 
-        primitives.append({
-            "attributes": {"POSITION": v_acc, "NORMAL": n_acc},
-            "indices": i_acc,
-            "material": mat_idx
+        mesh_idx = len(meshes)
+        meshes.append({
+            "name": f"{name}Mesh",
+            "primitives": [{
+                "attributes": {"POSITION": v_acc, "NORMAL": n_acc},
+                "indices": i_acc,
+                "material": mat_idx
+            }]
         })
+        nodes.append({"name": name, "mesh": mesh_idx})
 
     while len(bin_buf) % 4 != 0:
         bin_buf.append(0)
@@ -219,9 +226,9 @@ def export_glb(out_path):
     gltf = {
         "asset": {"version": "2.0", "generator": "KUNT FM 3D Crest Generator"},
         "scene": 0,
-        "scenes": [{"nodes": [0]}],
-        "nodes": [{"name": "KuntFmCrest", "mesh": 0}],
-        "meshes": [{"name": "KuntFmCrestMesh", "primitives": primitives}],
+        "scenes": [{"nodes": list(range(len(nodes)))}],
+        "nodes": nodes,
+        "meshes": meshes,
         "materials": materials,
         "bufferViews": buffer_views,
         "accessors": accessors,
