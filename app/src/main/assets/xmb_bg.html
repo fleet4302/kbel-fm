@@ -26,6 +26,7 @@
 <script src="kunt_fm_logo_data.js"></script>
 <script src="themes/world_atmosphere.js"></script>
 <script src="themes/worlds_nature.js"></script>
+<script src="themes/world_forest.js"></script>
 <script src="themes/worlds_vibe.js"></script>
 <script>
 (function () {
@@ -138,6 +139,19 @@
     swipeVelocity = Math.max(-3.0, Math.min(3.0, swipeVelocity));
   };
 
+  // URL query overrides for visual inspection (e.g. ?theme=forest&hour=17.8&mode=talk&skipIntro=1)
+  const qs = new URLSearchParams(window.location.search);
+  const qsTheme = qs.get("theme");
+  const qsHour = qs.get("hour");
+  const qsMode = qs.get("mode");
+  if (qsTheme) ensureWorld(qsTheme);
+  if (qsMode) {
+    radioMode = qsMode;
+    if (qsMode === "music") { curEnergy = 1.0; curRain = 0.78; }
+  }
+  if (qs.get("skipIntro") === "1") introTime = 10.0;
+
+  let fixedHour = qsHour !== null ? parseFloat(qsHour) : null;
   let lastTime = performance.now();
   let simTime = 0;
 
@@ -160,7 +174,9 @@
     introTime += dt;
 
     // Day & Night Clock (real-world phone time OR accelerated 24h cycle every ~180s)
-    if (acceleratedCycle) {
+    if (fixedHour !== null && !isNaN(fixedHour)) {
+      simHour = fixedHour;
+    } else if (acceleratedCycle) {
       simHour = (simHour + dt * (24.0 / 180.0)) % 24.0;
     } else {
       const d = new Date();

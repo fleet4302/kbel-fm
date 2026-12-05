@@ -96,20 +96,26 @@ window.KuntEngine = (function () {
           float h = smoothstep(0.18, 0.96, vUv.y);
           vec3 sky = mix(uHorizonCol, uZenithCol, pow(h, 0.72));
 
-          // Mie forward-scattering solar/lunar aureole
+          // Mie forward-scattering solar/lunar aureole (physical soft glow, zero cartoon starburst spokes!)
           vec2 aspectUv = vec2(vUv.x, vUv.y * 1.75);
           vec2 aspectSun = vec2(uSunPos.x, uSunPos.y * 1.75);
           float sunDist = length(aspectUv - aspectSun);
-          float mieHalo = exp(-sunDist * 3.2) * (0.45 + 0.35 * uTwilight) * (1.0 - uRain * 0.65);
-          float sunDisc = smoothstep(0.055, 0.024, sunDist) * (1.0 - uRain * 0.85);
-          sky += uCloudLight * mieHalo * 0.55;
-          sky += mix(uCloudLight, vec3(1.0, 0.98, 0.92), 0.7) * sunDisc * (0.45 + 0.55 * uDay);
+          float wideGlow = exp(-sunDist * 2.1) * (0.32 + 0.30 * uTwilight) * (1.0 - uRain * 0.65);
+          float tightAureole = exp(-sunDist * 9.5) * 0.55 * (1.0 - uRain * 0.75);
+          // Smooth limb-darkened sun/moon disc
+          float discR = mix(0.036, 0.044, uDay);
+          float sunDisc = smoothstep(discR, discR * 0.42, sunDist) * (1.0 - uRain * 0.85);
+          sky += uCloudLight * (wideGlow + tightAureole);
+          sky += mix(uCloudLight, vec3(1.0, 0.98, 0.94), 0.72) * sunDisc * (0.55 + 0.45 * uDay);
 
-          // 2. Crisp Starfield & Milky Way Band at Night
+          // 2. Crisp Circular Pinpoint Starfield at Night
           if (uNight > 0.02) {
-            vec2 sg = floor(vUv * vec2(85.0, 170.0));
+            vec2 starUv = vUv * vec2(78.0, 156.0);
+            vec2 sg = floor(starUv);
+            vec2 sf = fract(starUv) - 0.5;
             float sr = hash(sg);
-            float star = step(0.993, sr) * smoothstep(0.36, 0.85, vUv.y);
+            float starDot = smoothstep(0.32, 0.05, length(sf));
+            float star = step(0.990, sr) * starDot * smoothstep(0.36, 0.85, vUv.y);
             float twinkle = 0.45 + 0.55 * sin(uTime * 2.1 + sr * 50.0);
             sky += vec3(0.96, 0.97, 1.0) * star * twinkle * uNight * (1.0 - uCloudCover * 0.65);
           }
@@ -144,12 +150,10 @@ window.KuntEngine = (function () {
           cloudCol += uUnderGlowCol * uUnderGlow * (1.0 - lightTerm) * 0.65;
           sky = mix(sky, cloudCol, density * 0.86);
 
-          // 5. Volumetric God Rays / Sunbeams
+          // 5. Soft Atmospheric Horizon Light Wash (no fake spokes!)
           if (uShowRays > 0.01) {
-            float angle = atan(vUv.y - uSunPos.y, vUv.x - uSunPos.x);
-            float ray = 0.5 + 0.5 * sin(angle * 14.0 + uTime * 0.22);
-            ray = pow(ray, 2.4) * exp(-sunDist * 1.9) * smoothstep(0.22, 0.85, vUv.y);
-            sky += uCloudLight * ray * uShowRays * (1.0 - uRain * 0.75);
+            float softWash = exp(-sunDist * 1.55) * smoothstep(0.20, 0.72, vUv.y) * (1.0 - density * 0.45);
+            sky += uCloudLight * softWash * uShowRays * 0.22 * (1.0 - uRain * 0.75);
           }
 
           // 6. Volcanic / Horizon Underglow & Distant Heat Lightning Flash
@@ -225,8 +229,8 @@ window.KuntEngine = (function () {
           }
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
-          float baseSize = (uMode > 0.5 && uMode < 1.5) ? 14.0 : 18.0;
-          gl_PointSize = clamp((baseSize / -mv.z) * (0.65 + 0.35 * sin(aSeed * 3.0)), 2.5, 11.0);
+          float baseSize = (uMode > 0.5 && uMode < 1.5) ? 38.0 : 18.0;
+          gl_PointSize = clamp((baseSize / -mv.z) * (0.65 + 0.35 * sin(aSeed * 3.0)), 3.0, 26.0);
         }
       `,
       fragmentShader: `
@@ -238,9 +242,9 @@ window.KuntEngine = (function () {
           vec2 c = gl_PointCoord - vec2(0.5);
           float alpha = 0.0;
           if (vMode > 0.5 && vMode < 1.5) {
-            // Elongated rain streak
-            float streak = smoothstep(0.14, 0.02, abs(c.x - c.y * 0.22)) * smoothstep(0.5, 0.1, abs(c.y));
-            alpha = streak * vAlpha;
+            // Crisp slanting raindrop needle streak
+            float streak = smoothstep(0.08, 0.012, abs(c.x - c.y * 0.16)) * smoothstep(0.5, 0.06, abs(c.y));
+            alpha = streak * vAlpha * 1.45;
           } else {
             float soft = smoothstep(0.5, 0.06, length(c));
             alpha = soft * vAlpha;
