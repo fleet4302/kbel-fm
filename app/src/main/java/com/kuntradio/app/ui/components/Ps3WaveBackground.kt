@@ -19,6 +19,7 @@ import com.kuntradio.app.radio.RadioMode
 fun Ps3WaveBackground(
     mode: RadioMode,
     theme: String = "forest",
+    acceleratedCycle: Boolean = false,
     dialStepSignal: Int,
     modifier: Modifier = Modifier
 ) {
@@ -50,7 +51,7 @@ fun Ps3WaveBackground(
                     override fun onPageFinished(view: WebView?, url: String?) {
                         pageLoaded.value = true
                         view?.evaluateJavascript(
-                            "window.setVisualTheme && window.setVisualTheme('$theme'); window.setRadioVisualState && window.setRadioVisualState('$jsMode');",
+                            "window.setVisualTheme && window.setVisualTheme('$theme'); window.setAcceleratedCycle && window.setAcceleratedCycle($acceleratedCycle); window.setRadioVisualState && window.setRadioVisualState('$jsMode');",
                             null
                         )
                     }
@@ -76,10 +77,10 @@ fun Ps3WaveBackground(
         }
     )
 
-    LaunchedEffect(jsMode, theme, pageLoaded.value, webViewRef.value) {
+    LaunchedEffect(jsMode, theme, acceleratedCycle, pageLoaded.value, webViewRef.value) {
         if (pageLoaded.value) {
             webViewRef.value?.evaluateJavascript(
-                "window.setVisualTheme && window.setVisualTheme('$theme'); window.setRadioVisualState && window.setRadioVisualState('$jsMode');",
+                "window.setVisualTheme && window.setVisualTheme('$theme'); window.setAcceleratedCycle && window.setAcceleratedCycle($acceleratedCycle); window.setRadioVisualState && window.setRadioVisualState('$jsMode');",
                 null
             )
         }

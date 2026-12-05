@@ -122,6 +122,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val selectedTheme by viewModel.selectedTheme.collectAsStateWithLifecycle()
+    val acceleratedCycle by viewModel.acceleratedCycle.collectAsStateWithLifecycle()
 
     var showConnectOverlay by rememberSaveable { mutableStateOf(false) }
     var dialSignal by rememberSaveable { mutableIntStateOf(0) }
@@ -149,6 +150,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
         Ps3WaveBackground(
             mode = radioState.mode,
             theme = selectedTheme,
+            acceleratedCycle = acceleratedCycle,
             dialStepSignal = dialSignal,
             modifier = Modifier.fillMaxSize()
         )
@@ -164,6 +166,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                 stations = stations,
                 libraryState = libraryState,
                 isLoggedIn = authState.isLoggedIn,
+                selectedTheme = selectedTheme,
                 onDialChanged = { delta ->
                     dialSignal = if (delta >= 0) (dialSignal.absoluteValue() + 1) else -(dialSignal.absoluteValue() + 1)
                 },
@@ -238,6 +241,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     remoteState = remoteState,
                     updateState = updateState,
                     selectedTheme = selectedTheme,
+                    acceleratedCycle = acceleratedCycle,
                     sha1Fingerprint = viewModel.sha1Fingerprint,
                     onSaveClientId = viewModel::saveClientId,
                     onStartLogin = { viewModel.startSpotifyLogin(context) },
@@ -247,6 +251,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     onCheckForUpdate = viewModel::checkForUpdate,
                     onInstallUpdate = { viewModel.installUpdate(context) },
                     onSelectTheme = viewModel::selectTheme,
+                    onSetAcceleratedCycle = viewModel::setAcceleratedCycle,
                     onCopied = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
                 )
             }

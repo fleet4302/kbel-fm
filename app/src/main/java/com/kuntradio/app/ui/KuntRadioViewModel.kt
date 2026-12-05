@@ -70,6 +70,7 @@ class KuntRadioViewModel(application: Application) : AndroidViewModel(applicatio
     val radioState = app.radioEngine.state
     val updateState = app.appUpdater.updateState
     val selectedTheme = app.appUpdater.selectedTheme
+    val acceleratedCycle = app.appUpdater.acceleratedCycle
 
     val stations: StateFlow<List<StationEntity>> = app.database.stationDao()
         .observeStations()
@@ -258,4 +259,5 @@ class KuntRadioViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { app.appUpdater.downloadAndInstall(activityContext) }
     }
     fun selectTheme(themeId: String) = app.appUpdater.saveTheme(themeId)
+    fun setAcceleratedCycle(enabled: Boolean) = app.appUpdater.saveAcceleratedCycle(enabled)
 }

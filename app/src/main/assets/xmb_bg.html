@@ -24,6 +24,9 @@
 <script src="three.min.js"></script>
 <script src="GLTFLoader.js"></script>
 <script src="kunt_fm_logo_data.js"></script>
+<script src="themes/world_atmosphere.js"></script>
+<script src="themes/worlds_nature.js"></script>
+<script src="themes/worlds_vibe.js"></script>
 <script>
 (function () {
   function getViewport() {
@@ -36,345 +39,107 @@
   let lastW = vp.w;
   let lastH = vp.h;
 
+  // Flagship Pixel 10 Pro XL tuned WebGLRenderer
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
     alpha: false,
     powerPreference: "high-performance"
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
   renderer.setSize(vp.w, vp.h, false);
   renderer.outputEncoding = THREE.sRGBEncoding;
   document.body.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const fogColor = new THREE.Color(0x161E18);
-  scene.fog = new THREE.FogExp2(fogColor.getHex(), 0.058);
+  const sceneFog = new THREE.FogExp2(0x161E18, 0.052);
+  scene.fog = sceneFog;
 
-  const camera = new THREE.PerspectiveCamera(54, vp.w / vp.h, 0.1, 90);
+  const camera = new THREE.PerspectiveCamera(54, vp.w / vp.h, 0.1, 95);
   camera.position.set(0, 0.25, 6.0);
 
-  // Atmospheric PNW Dusk / Golden-Hour / Moonlit Forest Palettes
-  const PALETTES = {
-    idle:   { skyTop: new THREE.Color(0x070D0B), skyMid: new THREE.Color(0x16241E), haze: new THREE.Color(0xC98D46), spark: new THREE.Color(0xF5D28B), treeCol: new THREE.Color(0x0B1610), speed: 1.35, energy: 0.45 },
-    talk:   { skyTop: new THREE.Color(0x120D09), skyMid: new THREE.Color(0x271C13), haze: new THREE.Color(0xE28B3B), spark: new THREE.Color(0xFCD37D), treeCol: new THREE.Color(0x13160F), speed: 1.80, energy: 0.72 },
-    music:  { skyTop: new THREE.Color(0x06130F), skyMid: new THREE.Color(0x122A22), haze: new THREE.Color(0x52B788), spark: new THREE.Color(0xB7F7D0), treeCol: new THREE.Color(0x081812), speed: 2.85, energy: 1.00 },
-    paused: { skyTop: new THREE.Color(0x090D0B), skyMid: new THREE.Color(0x131916), haze: new THREE.Color(0x746D5D), spark: new THREE.Color(0xA69E8E), treeCol: new THREE.Color(0x0B110D), speed: 0.40, energy: 0.20 }
-  };
+  // Shared Atmosphere, Volumetric Clouds, Weather & Bird Flock
+  const skyMat = window.KuntEngine.createSkyDome(scene);
+  const weather = window.KuntEngine.createWeatherParticles(scene);
+  const birds = window.KuntEngine.createBirdFlock(scene);
 
-  let target = PALETTES.idle;
-  const curSkyTop = PALETTES.idle.skyTop.clone();
-  const curSkyMid = PALETTES.idle.skyMid.clone();
-  const curHaze = PALETTES.idle.haze.clone();
-  const curSpark = PALETTES.idle.spark.clone();
-  const curTree = PALETTES.idle.treeCol.clone();
-  let curSpeed = PALETTES.idle.speed;
-  let curEnergy = PALETTES.idle.energy;
+  // Lazy-instantiated 8 Living Worlds
+  const worldInstances = {};
+  let activeThemeId = "forest";
 
-  let swipeVelocity = 0.0;
-  let camDriftX = 0.0;
-
-  // 1. Cinematic PNW Sky: Twinkling Stars + Drifting Mist Clouds + Distant Cascade Mountain Ridges + Soft Sunbeams
-  const bgGeo = new THREE.PlaneGeometry(2, 2);
-  const bgMat = new THREE.ShaderMaterial({
-    depthWrite: false,
-    depthTest: false,
-    uniforms: {
-      uTime: { value: 0 },
-      uTop: { value: curSkyTop },
-      uMid: { value: curSkyMid },
-      uHaze: { value: curHaze },
-      uTree: { value: curTree }
-    },
-    vertexShader: `
-      precision mediump float;
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.999, 1.0);
-      }
-    `,
-    fragmentShader: `
-      precision mediump float;
-      uniform float uTime;
-      uniform vec3 uTop;
-      uniform vec3 uMid;
-      uniform vec3 uHaze;
-      uniform vec3 uTree;
-      varying vec2 vUv;
-
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-      }
-
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        float a = hash(i);
-        float b = hash(i + vec2(1.0, 0.0));
-        float c = hash(i + vec2(0.0, 1.0));
-        float d = hash(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-      }
-
-      float fbm(vec2 p) {
-        float v = 0.0;
-        v += 0.50 * noise(p);
-        v += 0.25 * noise(p * 2.05 + vec2(1.7, 9.2));
-        v += 0.125 * noise(p * 4.1 + vec2(8.3, 2.8));
-        return v;
-      }
-
-      void main() {
-        // Base twilight sky gradient
-        vec3 col = mix(uMid, uTop, smoothstep(0.28, 0.96, vUv.y));
-
-        // Soft glowing dusk horizon mist
-        float horizonGlow = exp(-abs(vUv.y - 0.36) * 4.8);
-        col = mix(col, uHaze, horizonGlow * 0.42);
-
-        // Subtle atmospheric moon/sun halo high in the sky
-        vec2 moonPos = vec2(0.50, 0.78);
-        float moonDist = length((vUv - moonPos) * vec2(1.0, 1.75));
-        col += uHaze * exp(-moonDist * 3.4) * 0.22;
-        col += vec3(1.0, 0.97, 0.90) * smoothstep(0.11, 0.015, moonDist) * 0.28;
-
-        // Soft diagonal volumetric mist rays filtering down into the forest
-        float rayCoord = (vUv.x - 0.5) * 3.2 + (vUv.y - 0.78) * 1.1;
-        float rays = 0.5 + 0.5 * sin(rayCoord * 4.5 + uTime * 0.18);
-        rays *= smoothstep(0.25, 0.82, vUv.y) * smoothstep(0.96, 0.65, vUv.y);
-        col += uHaze * rays * 0.065;
-
-        // Drifting layered PNW cloud mist
-        float mist1 = fbm(vec2(vUv.x * 2.6 + uTime * 0.025, vUv.y * 3.4));
-        float mist2 = fbm(vec2(vUv.x * 4.2 - uTime * 0.018, vUv.y * 5.0 + 3.1));
-        float mistMask = smoothstep(0.32, 0.88, vUv.y) * smoothstep(0.98, 0.72, vUv.y);
-        col += mix(uMid, uHaze, 0.45) * (mist1 * 0.55 + mist2 * 0.45) * mistMask * 0.28;
-
-        // Subtle distant Cascade mountain ridge silhouettes above treeline
-        float ridgeFar = 0.37 + 0.055 * sin(vUv.x * 4.2 + 0.6) + 0.028 * cos(vUv.x * 9.5 - 0.4) + 0.014 * sin(vUv.x * 19.0);
-        float ridgeNear = 0.34 + 0.042 * cos(vUv.x * 5.4 - 1.2) + 0.022 * sin(vUv.x * 12.0 + 0.8);
-        float inFar = 1.0 - smoothstep(ridgeFar - 0.004, ridgeFar + 0.004, vUv.y);
-        float inNear = 1.0 - smoothstep(ridgeNear - 0.004, ridgeNear + 0.004, vUv.y);
-        col = mix(col, mix(uTree, uMid, 0.52), inFar * 0.72);
-        col = mix(col, mix(uTree, uMid, 0.28), inNear * 0.85);
-
-        // Delicate twinkling stars in the upper twilight sky
-        vec2 starGrid = floor(vUv * vec2(70.0, 140.0));
-        float starRand = hash(starGrid);
-        float isStar = step(0.992, starRand) * smoothstep(0.52, 0.88, vUv.y);
-        float twinkle = 0.45 + 0.55 * sin(uTime * 1.8 + starRand * 40.0);
-        col += vec3(0.98, 0.96, 0.90) * isStar * twinkle * 0.65;
-
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `
-  });
-  const bgMesh = new THREE.Mesh(bgGeo, bgMat);
-  bgMesh.frustumCulled = false;
-  bgMesh.renderOrder = -10;
-  scene.add(bgMesh);
-
-  // 2. Infinite Rolling Mossy Forest Floor
-  const groundGeo = new THREE.PlaneGeometry(26, 36, 28, 36);
-  groundGeo.rotateX(-Math.PI * 0.5);
-  const groundMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uTree: { value: curTree },
-      uHaze: { value: curHaze }
-    },
-    vertexShader: `
-      precision mediump float;
-      uniform float uTime;
-      varying float vDepth;
-      varying float vHill;
-      void main() {
-        vec3 p = position;
-        float zW = p.z - uTime;
-        float valley = smoothstep(0.65, 4.8, abs(p.x));
-        float h = (sin(p.x * 0.42 + zW * 0.20) * 0.55 + cos(zW * 0.16 - p.x * 0.28) * 0.45) * valley;
-        p.y += h;
-        vHill = clamp(h * 0.6 + 0.5, 0.0, 1.0);
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        vDepth = clamp(-mv.z / 26.0, 0.0, 1.0);
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: `
-      precision mediump float;
-      uniform vec3 uTree;
-      uniform vec3 uHaze;
-      varying float vDepth;
-      varying float vHill;
-      void main() {
-        vec3 moss = mix(uTree * 0.72, uTree * 1.4, vHill);
-        vec3 col = mix(moss, uHaze * 0.42, smoothstep(0.16, 0.90, vDepth));
-        gl_FragColor = vec4(col, 0.96);
-      }
-    `,
-    transparent: true
-  });
-  const forestFloor = new THREE.Mesh(groundGeo, groundMat);
-  forestFloor.position.set(0, -1.95, -9.0);
-  scene.add(forestFloor);
-
-  // 3. 150 Towering 3D PNW Evergreen Pines (2 InstancedMesh draw calls: lower boughs + upper spires)
-  const treeCount = 150;
-  const lowerConeGeo = new THREE.ConeGeometry(0.44, 1.20, 6);
-  const upperConeGeo = new THREE.ConeGeometry(0.28, 1.00, 6);
-  const pineMat = new THREE.MeshBasicMaterial({
-    color: 0x0B1610,
-    fog: true
-  });
-  const lowerPines = new THREE.InstancedMesh(lowerConeGeo, pineMat, treeCount);
-  const upperPines = new THREE.InstancedMesh(upperConeGeo, pineMat, treeCount);
-  scene.add(lowerPines);
-  scene.add(upperPines);
-
-  const trees = [];
-  for (let i = 0; i < treeCount; i++) {
-    const side = i % 2 === 0 ? -1 : 1;
-    const x = side * (0.90 + Math.pow(Math.random(), 1.35) * 8.2);
-    const z = -Math.random() * 28.0 + 3.2;
-    const scale = 0.75 + Math.random() * 1.45;
-    const rot = Math.random() * Math.PI * 2;
-    trees.push({ x, z, scale, rot });
+  function ensureWorld(id) {
+    const validId = window.KuntWorlds[id] ? id : "forest";
+    if (!worldInstances[validId]) {
+      worldInstances[validId] = window.KuntWorlds[validId](scene);
+    }
+    Object.keys(worldInstances).forEach((key) => {
+      worldInstances[key].group.visible = (key === validId);
+    });
+    activeThemeId = validId;
   }
+  ensureWorld("forest");
 
-  const dummy = new THREE.Object3D();
-
-  // 4. Drifting Golden Fireflies & Warm Forest Mist Motes (Single GPU Points draw call)
-  const moteCount = 95;
-  const motePos = new Float32Array(moteCount * 3);
-  const moteSeed = new Float32Array(moteCount);
-  for (let i = 0; i < moteCount; i++) {
-    motePos[i * 3] = (Math.random() - 0.5) * 5.6;
-    motePos[i * 3 + 1] = -2.0 + Math.random() * 5.4;
-    motePos[i * 3 + 2] = -Math.random() * 12.0 + 1.5;
-    moteSeed[i] = Math.random() * 6.2831;
-  }
-  const moteGeo = new THREE.BufferGeometry();
-  moteGeo.setAttribute("position", new THREE.BufferAttribute(motePos, 3));
-  moteGeo.setAttribute("aSeed", new THREE.BufferAttribute(moteSeed, 1));
-  const moteMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uColor: { value: curSpark },
-      uEnergy: { value: curEnergy }
-    },
-    vertexShader: `
-      precision mediump float;
-      attribute float aSeed;
-      uniform float uTime;
-      uniform float uEnergy;
-      varying float vAlpha;
-      void main() {
-        vec3 p = position;
-        p.y += mod(uTime * (0.14 + uEnergy * 0.08) + aSeed, 3.8) - 1.4;
-        p.x += sin(uTime * 0.35 + aSeed * 1.7) * 0.28;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp((17.0 / -mv.z) * (0.55 + 0.45 * sin(uTime * 1.5 + aSeed)), 2.5, 10.0);
-        vAlpha = 0.20 + 0.55 * (0.5 + 0.5 * sin(uTime * 1.1 + aSeed));
-      }
-    `,
-    fragmentShader: `
-      precision mediump float;
-      uniform vec3 uColor;
-      varying float vAlpha;
-      void main() {
-        float d = length(gl_PointCoord - vec2(0.5));
-        float soft = smoothstep(0.5, 0.06, d);
-        gl_FragColor = vec4(uColor, soft * vAlpha);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending
-  });
-  const fireflies = new THREE.Points(moteGeo, moteMat);
-  scene.add(fireflies);
-
-  // 5. Headless Blender 3D KUNT FM Emblem (Theme-Agnostic Brushed Gold & Smoked Chrome)
+  // Startup-Only Dissecting 3D PBR KUNT FM Crest
   const hemiLight = new THREE.HemisphereLight(0xFFF6E5, 0x16201A, 1.35);
   scene.add(hemiLight);
-
   const keyLight = new THREE.DirectionalLight(0xFFE8C2, 2.2);
   keyLight.position.set(2.5, 4.0, 5.0);
   scene.add(keyLight);
-
   const rimLight = new THREE.PointLight(0xE8A438, 2.6, 12.0);
   rimLight.position.set(-2.2, 2.2, 2.8);
   scene.add(rimLight);
 
   const emblemPivot = new THREE.Group();
-  emblemPivot.position.set(0, 0.45, 0.65);
+  emblemPivot.position.set(0, 0.42, 0.65);
   scene.add(emblemPivot);
 
-  let goldNode = null;
-  let chromeNode = null;
-  let ivoryNode = null;
-  let rubyNode = null;
+  let goldNode = null, chromeNode = null, ivoryNode = null, rubyNode = null;
   let introTime = 0.0;
-
-  window.skipStartupIntro = function () {
-    if (introTime < 2.25) introTime = 2.25;
-  };
 
   if (typeof THREE.GLTFLoader === "function" && window.KUNT_FM_GLB_B64) {
     try {
       const raw = atob(window.KUNT_FM_GLB_B64);
       const bytes = new Uint8Array(raw.length);
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-      const loader = new THREE.GLTFLoader();
-      loader.parse(
-        bytes.buffer,
-        "",
-        function (gltf) {
-          const model = gltf.scene;
-          goldNode = model.getObjectByName("BrushedGold") || null;
-          chromeNode = model.getObjectByName("SmokedChrome") || null;
-          ivoryNode = model.getObjectByName("WarmIvory") || null;
-          rubyNode = model.getObjectByName("TallyRuby") || null;
-          emblemPivot.add(model);
-        },
-        function () {}
-      );
+      new THREE.GLTFLoader().parse(bytes.buffer, "", function (gltf) {
+        const m = gltf.scene;
+        goldNode = m.getObjectByName("BrushedGold") || null;
+        chromeNode = m.getObjectByName("SmokedChrome") || null;
+        ivoryNode = m.getObjectByName("WarmIvory") || null;
+        rubyNode = m.getObjectByName("TallyRuby") || null;
+        emblemPivot.add(m);
+      });
     } catch (e) {}
   }
 
+  // Radio & Cycle State
+  let radioMode = "idle";
+  let acceleratedCycle = false;
+  let simHour = new Date().getHours() + new Date().getMinutes() / 60.0;
+  let curEnergy = 0.45;
+  let curRain = 0.0;
+  let swipeVelocity = 0.0;
+  let camDriftX = 0.0;
+
   window.setVisualTheme = function (themeId) {
-    const showTrees = themeId === "forest";
-    lowerPines.visible = showTrees;
-    upperPines.visible = showTrees;
-    forestFloor.visible = showTrees;
-    if (themeId === "studio") {
-      PALETTES.idle.haze.setHex(0xE08B36);
-      PALETTES.idle.skyMid.setHex(0x241811);
-      PALETTES.idle.skyTop.setHex(0x100B08);
-    } else if (themeId === "midnight") {
-      PALETTES.idle.haze.setHex(0x64748B);
-      PALETTES.idle.skyMid.setHex(0x111722);
-      PALETTES.idle.skyTop.setHex(0x06080D);
-    } else {
-      PALETTES.idle.haze.setHex(0xC98D46);
-      PALETTES.idle.skyMid.setHex(0x16241E);
-      PALETTES.idle.skyTop.setHex(0x070D0B);
+    ensureWorld(themeId);
+  };
+  window.setRadioVisualState = function (mode) {
+    radioMode = mode || "idle";
+  };
+  window.setAcceleratedCycle = function (enabled) {
+    acceleratedCycle = !!enabled;
+    if (!acceleratedCycle) {
+      const d = new Date();
+      simHour = d.getHours() + d.getMinutes() / 60.0;
     }
   };
-
-  window.setRadioVisualState = function (mode) {
-    target = PALETTES[mode] || PALETTES.idle;
-  };
   window.onDialSwipe = function (delta) {
-    swipeVelocity += (Number(delta) || 0) * 1.4;
+    swipeVelocity += (Number(delta) || 0) * 1.45;
     swipeVelocity = Math.max(-3.0, Math.min(3.0, swipeVelocity));
   };
 
   let lastTime = performance.now();
   let simTime = 0;
-  let glideTime = 0;
 
   function syncViewportIfNeeded() {
     const cur = getViewport();
@@ -391,74 +156,54 @@
     syncViewportIfNeeded();
     const dt = Math.min((now - lastTime) * 0.001, 0.05);
     lastTime = now;
-
-    const k = Math.min(1.0, dt * 2.0);
-    curSkyTop.lerp(target.skyTop, k);
-    curSkyMid.lerp(target.skyMid, k);
-    curHaze.lerp(target.haze, k);
-    curSpark.lerp(target.spark, k);
-    curTree.lerp(target.treeCol, k);
-    curSpeed += (target.speed - curSpeed) * k;
-    curEnergy += (target.energy - curEnergy) * k;
-
     simTime += dt;
-    glideTime += dt * curSpeed;
+    introTime += dt;
 
-    // Gentle scenic camera drift when swiping across stations
+    // Day & Night Clock (real-world phone time OR accelerated 24h cycle every ~180s)
+    if (acceleratedCycle) {
+      simHour = (simHour + dt * (24.0 / 180.0)) % 24.0;
+    } else {
+      const d = new Date();
+      simHour = d.getHours() + d.getMinutes() / 60.0 + d.getSeconds() / 3600.0;
+    }
+    const solar = window.KuntEngine.computeSolarState(simHour);
+
+    // Radio-Reactive Weather Envelope: Talk = calm/misty golden, Music = livelier clouds/wind/rain!
+    const targetEnergy = radioMode === "music" ? 1.0 : (radioMode === "talk" ? 0.55 : (radioMode === "paused" ? 0.2 : 0.42));
+    const targetRain = radioMode === "music" ? 0.72 : (radioMode === "talk" ? 0.08 : 0.0);
+    const k = Math.min(1.0, dt * 1.8);
+    curEnergy += (targetEnergy - curEnergy) * k;
+    curRain += (targetRain - curRain) * k;
+
+    // Update shared sky sun/moon arc
+    const sunX = 0.5 + solar.sunAz * 0.32;
+    const sunY = 0.36 + Math.abs(solar.sunElev) * 0.48;
+    skyMat.uniforms.uTime.value = simTime;
+    skyMat.uniforms.uSunPos.value.set(sunX, sunY);
+    skyMat.uniforms.uDay.value = solar.dayFactor;
+    skyMat.uniforms.uTwilight.value = solar.twilightFactor;
+    skyMat.uniforms.uNight.value = solar.nightFactor;
+    weather.mat.uniforms.uTime.value = simTime;
+
+    // Scenic lateral camera drift on swipe
     camDriftX += swipeVelocity * dt * 0.55;
     camDriftX *= Math.pow(0.18, dt);
     swipeVelocity *= Math.pow(0.06, dt);
-    camera.position.x = camDriftX * 0.45 + Math.sin(simTime * 0.18) * 0.12;
-    camera.rotation.z = -camDriftX * 0.04;
+    camera.position.x = camDriftX * 0.48 + Math.sin(simTime * 0.16) * 0.10;
+    camera.rotation.z = -camDriftX * 0.035;
 
-    fogColor.copy(curSkyMid).lerp(curHaze, 0.26);
-    scene.fog.color.copy(fogColor);
-    pineMat.color.copy(curTree);
+    // Update active 3D world
+    const activeWorld = worldInstances[activeThemeId];
+    if (activeWorld) {
+      activeWorld.update({
+        dt, simTime, solar, energy: curEnergy, rain: curRain,
+        skyMat, weather, birds, sceneFog
+      });
+    }
 
-    bgMat.uniforms.uTime.value = simTime;
-    groundMat.uniforms.uTime.value = glideTime;
-    moteMat.uniforms.uTime.value = simTime;
-    moteMat.uniforms.uEnergy.value = curEnergy;
-
-    // 3D Startup Dissection -> K Reveal -> Fly-to-Top-Left Corner Animation
-    rimLight.color.copy(curHaze);
-    introTime += dt;
-
-    // Exact top-left corner in world space at z = 0.65 for any phone aspect ratio
-    const distToEmblem = camera.position.z - 0.65;
-    const halfVisY = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * distToEmblem;
-    const halfVisX = halfVisY * (lastW / lastH);
-    const homeX = -halfVisX * 0.80;
-    const homeY = halfVisY * 0.805;
-
-    // Phase 1 (0.0 -> 1.25s): Dissected parts open & assemble around the K monogram
+    // Startup-Only 3D Dissecting KUNT FM Crest (dissolves cleanly after 2.75s)
     const assembleT = Math.min(1.0, introTime / 1.25);
-    const openAmt = Math.pow(1.0 - assembleT, 2.4); // 1.0 -> 0.0 smoothly
-
-    if (goldNode) {
-      goldNode.position.set(0, openAmt * 0.25, openAmt * 1.15);
-      goldNode.rotation.set(openAmt * 1.35, -openAmt * 1.1, openAmt * 0.65);
-      goldNode.scale.setScalar(1.0 + openAmt * 0.45);
-    }
-    if (chromeNode) {
-      chromeNode.position.set(0, -openAmt * 0.22, -openAmt * 1.15);
-      chromeNode.rotation.set(-openAmt * 1.1, openAmt * 1.4, -openAmt * 0.5);
-      chromeNode.scale.setScalar(1.0 + openAmt * 0.32);
-    }
-    if (rubyNode) {
-      rubyNode.position.set(0, openAmt * 0.85, openAmt * 0.55);
-      rubyNode.scale.setScalar(0.4 + assembleT * 0.6);
-    }
-    if (ivoryNode) {
-      // K monogram pushes forward cleanly as outer rings open around it
-      const kReveal = Math.min(1.0, Math.max(0.0, (introTime - 0.18) / 0.85));
-      const kEase = 1.0 - Math.pow(1.0 - kReveal, 3.0);
-      ivoryNode.position.set(0, 0, (1.0 - kEase) * -0.8);
-      ivoryNode.scale.setScalar(0.25 + kEase * 0.75);
-      ivoryNode.rotation.y = (1.0 - kEase) * Math.PI * 0.85;
-    }
-
-    // Phase 3 (2.25 -> 2.75s): Smoothly scale & dissolve away after startup intro finishes
+    const openAmt = Math.pow(1.0 - assembleT, 2.4);
     const exitRaw = Math.min(1.0, Math.max(0.0, (introTime - 2.25) / 0.50));
     const exitEase = exitRaw * exitRaw * (3.0 - 2.0 * exitRaw);
 
@@ -466,38 +211,33 @@
       emblemPivot.visible = false;
     } else {
       emblemPivot.visible = true;
-      const curScale = THREE.MathUtils.lerp(0.86, 0.01, exitEase);
-      emblemPivot.position.set(
-        0.0,
-        0.42 + exitEase * 0.65 + Math.sin(simTime * 0.9) * 0.03 * (1.0 - exitEase),
-        0.65 - exitEase * 2.5
-      );
-      emblemPivot.scale.setScalar(curScale);
+      rimLight.color.copy(skyMat.uniforms.uHorizonCol.value);
+      if (goldNode) {
+        goldNode.position.set(0, openAmt * 0.25, openAmt * 1.15);
+        goldNode.rotation.set(openAmt * 1.35, -openAmt * 1.1, openAmt * 0.65);
+        goldNode.scale.setScalar(1.0 + openAmt * 0.45);
+      }
+      if (chromeNode) {
+        chromeNode.position.set(0, -openAmt * 0.22, -openAmt * 1.15);
+        chromeNode.rotation.set(-openAmt * 1.1, openAmt * 1.4, -openAmt * 0.5);
+        chromeNode.scale.setScalar(1.0 + openAmt * 0.32);
+      }
+      if (rubyNode) {
+        rubyNode.position.set(0, openAmt * 0.85, openAmt * 0.55);
+        rubyNode.scale.setScalar(0.4 + assembleT * 0.6);
+      }
+      if (ivoryNode) {
+        const kReveal = Math.min(1.0, Math.max(0.0, (introTime - 0.18) / 0.85));
+        const kEase = 1.0 - Math.pow(1.0 - kReveal, 3.0);
+        ivoryNode.position.set(0, 0, (1.0 - kEase) * -0.8);
+        ivoryNode.scale.setScalar(0.25 + kEase * 0.75);
+        ivoryNode.rotation.y = (1.0 - kEase) * Math.PI * 0.85;
+      }
+      emblemPivot.position.set(0, 0.42 + exitEase * 0.65, 0.65 - exitEase * 2.5);
+      emblemPivot.scale.setScalar(THREE.MathUtils.lerp(0.86, 0.01, exitEase));
       emblemPivot.rotation.y = simTime * 0.65 + exitEase * 1.4;
       emblemPivot.rotation.x = Math.cos(simTime * 0.45) * 0.12;
     }
-
-    for (let i = 0; i < treeCount; i++) {
-      const t = trees[i];
-      t.z += dt * curSpeed;
-      if (t.z > 4.2) {
-        t.z -= 28.0;
-      }
-      const baseY = -1.78;
-      dummy.position.set(t.x, baseY + 0.45 * t.scale, t.z);
-      dummy.scale.set(t.scale, t.scale, t.scale);
-      dummy.rotation.set(0, t.rot, 0);
-      dummy.updateMatrix();
-      lowerPines.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(t.x, baseY + 1.08 * t.scale, t.z);
-      dummy.scale.set(t.scale * 0.90, t.scale * 1.08, t.scale * 0.90);
-      dummy.rotation.set(0, t.rot + 0.5, 0);
-      dummy.updateMatrix();
-      upperPines.setMatrixAt(i, dummy.matrix);
-    }
-    lowerPines.instanceMatrix.needsUpdate = true;
-    upperPines.instanceMatrix.needsUpdate = true;
 
     renderer.render(scene, camera);
   }

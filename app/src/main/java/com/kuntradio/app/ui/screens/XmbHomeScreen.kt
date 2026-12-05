@@ -125,6 +125,7 @@ fun XmbHomeScreen(
     stations: List<StationEntity>,
     libraryState: LibraryUiState,
     isLoggedIn: Boolean,
+    selectedTheme: String = "forest",
     onDialChanged: (Int) -> Unit,
     onLoadEpisodes: (String) -> Unit,
     onRefreshLibrary: () -> Unit,
@@ -201,6 +202,15 @@ fun XmbHomeScreen(
         RadioMode.MUSIC -> ForestGreen
         RadioMode.PODCAST -> WarmGold
         else -> WarmCream
+    }
+
+    // Subtle adaptive frosted deck tint so text stays crisp across bright Heaven/daylight and dark Hell/night worlds
+    val adaptiveDeckBg = when (selectedTheme) {
+        "heaven" -> Color(0xD8141B24)
+        "hell" -> Color(0xCC160807)
+        "desert", "lounge" -> Color(0xCC160F0B)
+        "coast", "rooftop", "aurora" -> Color(0xCC0B131A)
+        else -> DeckBg
     }
 
     Column(
@@ -555,12 +565,12 @@ fun XmbHomeScreen(
             }
         }
 
-        // 3. Sleek Matte Bottom Control Deck
+        // 3. Sleek Adaptive Matte Bottom Control Deck
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(CardRadius)
-                .background(DeckBg)
+                .background(adaptiveDeckBg)
                 .border(1.dp, HairlineBorder, CardRadius)
                 .padding(15.dp),
             verticalArrangement = Arrangement.spacedBy(11.dp)

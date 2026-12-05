@@ -43,6 +43,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,6 +88,7 @@ fun ConnectScreen(
     remoteState: RemoteConnectionState,
     updateState: UpdateUiState,
     selectedTheme: String,
+    acceleratedCycle: Boolean,
     sha1Fingerprint: String,
     onSaveClientId: (String) -> Unit,
     onStartLogin: () -> Unit,
@@ -95,6 +98,7 @@ fun ConnectScreen(
     onCheckForUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onSelectTheme: (String) -> Unit,
+    onSetAcceleratedCycle: (Boolean) -> Unit,
     onCopied: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -455,72 +459,129 @@ fun ConnectScreen(
             }
         }
 
-        // 4. THEMES (Third block — visual theme cards built to scale!)
-        SettingsGroup(title = "Themes") {
-            Row(
+        // 4. THEMES (2-column gallery of all 8 living 3D worlds + Day/Night cycle speed)
+        SettingsGroup(title = "Themes & weather") {
+            val themes = listOf(
+                ThemeSwatch("forest", "PNW Forest", "Pines · Birds · Rain", listOf(Color(0xFF0E2119), Color(0xFF1F3B2B), Color(0xFFD98B43))),
+                ThemeSwatch("desert", "Desert Highway", "Mesas · Milky Way", listOf(Color(0xFF281722), Color(0xFF7D3521), Color(0xFFE8A45C))),
+                ThemeSwatch("coast", "Pacific Coast", "Waves · Lighthouse", listOf(Color(0xFF0A1D2C), Color(0xFF1E4C63), Color(0xFFDDA174))),
+                ThemeSwatch("aurora", "Alpine Aurora", "Peaks · Snow · Lights", listOf(Color(0xFF050E16), Color(0xFF123A36), Color(0xFF4ADE80))),
+                ThemeSwatch("rooftop", "Rainy Rooftop", "Skyline · Ripples", listOf(Color(0xFF090E1A), Color(0xFF1E2D42), Color(0xFFE89B48))),
+                ThemeSwatch("lounge", "70s Lounge", "Woofers · Tube Glow", listOf(Color(0xFF140C08), Color(0xFF3A2314), Color(0xFFE8A438))),
+                ThemeSwatch("heaven", "Heaven", "Gold Clouds · Doves", listOf(Color(0xFF3D668E), Color(0xFFB5B9B8), Color(0xFFFBE6B8))),
+                ThemeSwatch("hell", "Hell", "Magma · Ember Storm", listOf(Color(0xFF0E0405), Color(0xFF4A1008), Color(0xFFFF5A1F)))
+            )
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val themes = listOf(
-                    ThemeSwatch("forest", "PNW Forest", listOf(Color(0xFF0A1610), Color(0xFF1F3828), Color(0xFFC98D46))),
-                    ThemeSwatch("studio", "70s Studio", listOf(Color(0xFF150E09), Color(0xFF332014), Color(0xFFE08B36))),
-                    ThemeSwatch("midnight", "Midnight", listOf(Color(0xFF070A10), Color(0xFF161E2E), Color(0xFF64748B)))
-                )
-                themes.forEach { item ->
-                    val isSelected = selectedTheme == item.id
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(InnerBg)
-                            .border(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) AccentGold else GroupBorder,
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .clickable { onSelectTheme(item.id) }
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                themes.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Brush.verticalGradient(item.colors)),
-                            contentAlignment = Alignment.TopEnd
-                        ) {
-                            if (isSelected) {
+                        pair.forEach { item ->
+                            val isSelected = selectedTheme == item.id
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(InnerBg)
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) AccentGold else GroupBorder,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { onSelectTheme(item.id) }
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .padding(5.dp)
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(AccentGold),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Brush.verticalGradient(item.colors)),
+                                    contentAlignment = Alignment.TopEnd
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color(0xFF090D0A),
-                                        modifier = Modifier.size(12.dp)
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(5.dp)
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(AccentGold),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Selected",
+                                                tint = Color(0xFF090D0A),
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = item.label,
+                                        fontFamily = PlusJakartaSans,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isSelected) InkPrimary else InkPrimary.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = item.subtitle,
+                                        fontFamily = PlusJakartaSans,
+                                        fontSize = 10.sp,
+                                        color = InkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
-                        Text(
-                            text = item.label,
-                            fontFamily = PlusJakartaSans,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) InkPrimary else InkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
+            }
+
+            HorizontalDivider(color = DividerLine)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Accelerated day & night cycle",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = 14.sp,
+                        color = InkPrimary
+                    )
+                    Text(
+                        text = if (acceleratedCycle) "Full 24h cycle every 3 min" else "Synced to your phone's real clock",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.sp,
+                        color = InkMuted
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = acceleratedCycle,
+                    onCheckedChange = onSetAcceleratedCycle,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF090D0A),
+                        checkedTrackColor = AccentGold
+                    )
+                )
             }
         }
 
@@ -604,6 +665,7 @@ fun ConnectScreen(
 private data class ThemeSwatch(
     val id: String,
     val label: String,
+    val subtitle: String,
     val colors: List<Color>
 )
 

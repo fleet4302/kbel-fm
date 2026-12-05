@@ -52,6 +52,7 @@ class AppUpdater(
         private const val PREFS_NAME = "kunt_fm_prefs"
         private const val KEY_GITHUB_REPO = "github_repo"
         private const val KEY_THEME = "visual_theme"
+        private const val KEY_ACCELERATED_CYCLE = "accelerated_cycle"
         const val DEFAULT_GITHUB_REPO = "fleet4302/kunt-fm"
         const val DEFAULT_THEME = "forest"
     }
@@ -71,9 +72,19 @@ class AppUpdater(
     )
     val selectedTheme: StateFlow<String> = _selectedTheme.asStateFlow()
 
+    private val _acceleratedCycle = MutableStateFlow(
+        prefs.getBoolean(KEY_ACCELERATED_CYCLE, false)
+    )
+    val acceleratedCycle: StateFlow<Boolean> = _acceleratedCycle.asStateFlow()
+
     fun saveTheme(themeId: String) {
         prefs.edit().putString(KEY_THEME, themeId).apply()
         _selectedTheme.value = themeId
+    }
+
+    fun saveAcceleratedCycle(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ACCELERATED_CYCLE, enabled).apply()
+        _acceleratedCycle.value = enabled
     }
 
     fun saveGithubRepo(repo: String) {
