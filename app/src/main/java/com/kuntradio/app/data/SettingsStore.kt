@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Visual preferences (3D world theme, accelerated day/night cycle).
+ * Visual preferences (3D world theme, accelerated day/night cycle, startup intro sound and
+ * vibration).
  *
  * Moved out of AppUpdater in v3.3.1. Uses the same "kunt_fm_prefs" file and keys, so existing
  * choices carry over unchanged.
@@ -16,6 +17,7 @@ class SettingsStore(context: Context) {
         private const val PREFS_NAME = "kunt_fm_prefs"
         private const val KEY_THEME = "visual_theme"
         private const val KEY_ACCELERATED_CYCLE = "accelerated_cycle"
+        private const val KEY_INTRO_FEEDBACK = "intro_feedback_enabled"
         const val DEFAULT_THEME = "forest"
     }
 
@@ -31,6 +33,11 @@ class SettingsStore(context: Context) {
     )
     val acceleratedCycle: StateFlow<Boolean> = _acceleratedCycle.asStateFlow()
 
+    private val _introFeedbackEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_INTRO_FEEDBACK, true)
+    )
+    val introFeedbackEnabled: StateFlow<Boolean> = _introFeedbackEnabled.asStateFlow()
+
     fun saveTheme(themeId: String) {
         prefs.edit().putString(KEY_THEME, themeId).apply()
         _selectedTheme.value = themeId
@@ -39,5 +46,10 @@ class SettingsStore(context: Context) {
     fun saveAcceleratedCycle(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ACCELERATED_CYCLE, enabled).apply()
         _acceleratedCycle.value = enabled
+    }
+
+    fun saveIntroFeedbackEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_INTRO_FEEDBACK, enabled).apply()
+        _introFeedbackEnabled.value = enabled
     }
 }

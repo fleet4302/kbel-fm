@@ -13,8 +13,8 @@ android {
         applicationId = "com.kuntradio.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "3.3.1"
+        versionCode = 22
+        versionName = "3.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

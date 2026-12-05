@@ -71,6 +71,7 @@ class KuntRadioViewModel(application: Application) : AndroidViewModel(applicatio
     val updateState = app.appUpdater.updateState
     val selectedTheme = app.settingsStore.selectedTheme
     val acceleratedCycle = app.settingsStore.acceleratedCycle
+    val introFeedbackEnabled = app.settingsStore.introFeedbackEnabled
 
     val stations: StateFlow<List<StationEntity>> = app.database.stationDao()
         .observeStations()
@@ -260,4 +261,5 @@ class KuntRadioViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun selectTheme(themeId: String) = app.settingsStore.saveTheme(themeId)
     fun setAcceleratedCycle(enabled: Boolean) = app.settingsStore.saveAcceleratedCycle(enabled)
+    fun setIntroFeedbackEnabled(enabled: Boolean) = app.settingsStore.saveIntroFeedbackEnabled(enabled)
 }

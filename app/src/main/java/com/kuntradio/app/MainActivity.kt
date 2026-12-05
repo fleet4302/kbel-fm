@@ -1,8 +1,10 @@
 package com.kuntradio.app
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -22,23 +24,22 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,21 +49,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kuntradio.app.radio.RadioMode
 import com.kuntradio.app.ui.KuntRadioViewModel
 import com.kuntradio.app.ui.UiEvent
 import com.kuntradio.app.ui.components.Ps3WaveBackground
+import com.kuntradio.app.ui.intro.IntroAction
+import com.kuntradio.app.ui.intro.IntroFeedback
+import com.kuntradio.app.ui.intro.introActionFor
+import com.kuntradio.app.ui.intro.shouldPlayIntroSound
 import com.kuntradio.app.ui.screens.ConnectScreen
 import com.kuntradio.app.ui.screens.XmbHomeScreen
 import com.kuntradio.app.ui.theme.KuntRadioTheme
-import com.kuntradio.app.ui.theme.PlusJakartaSans
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -124,20 +130,74 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val selectedTheme by viewModel.selectedTheme.collectAsStateWithLifecycle()
     val acceleratedCycle by viewModel.acceleratedCycle.collectAsStateWithLifecycle()
+    val introFeedbackEnabled by viewModel.introFeedbackEnabled.collectAsStateWithLifecycle()
 
     var showConnectOverlay by rememberSaveable { mutableStateOf(false) }
     var dialSignal by rememberSaveable { mutableIntStateOf(0) }
     var showStartupIntro by rememberSaveable { mutableStateOf(true) }
-    // If the Activity is recreated after the intro played, don't replay the 3D crest (L10)
-    val skipWebIntro = remember { !showStartupIntro }
+    // Saved as true once the intro has started, so a recreation even mid-intro skips it
+    var introStarted by rememberSaveable { mutableStateOf(false) }
+    // If the Activity is recreated after (or during) the intro, don't replay the 3D boombox (L10)
+    val skipWebIntro = remember { introStarted || !showStartupIntro }
+    // On a recreation the intro is over from the first frame: home UI, no tap layer, no fallback
+    val introVisible = showStartupIntro && !skipWebIntro
+    var introSkipSignal by remember { mutableIntStateOf(0) }
+    // Set by the first intro cue: the page clock is running, so the fallback restarts shorter
+    var introClockSeen by remember { mutableStateOf(false) }
+
+    // Intro sound + haptics. Never created on recreation (the page fires no cues then) or when
+    // the setting is off at start-up.
+    val hapticView = LocalView.current
+    val introFeedback = remember {
+        if (skipWebIntro || !introFeedbackEnabled) null else IntroFeedback(context)
+    }
+    DisposableEffect(introFeedback) {
+        onDispose { introFeedback?.release() }
+    }
+    val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+
+    // Centre and size (dp) of the top-left corner logo the boombox shrinks onto
+    val density = LocalDensity.current
+    val statusBarTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp().value }
+    val introLandingDp = Triple(31f, statusBarTopDp + 32f, 26f)
 
     // M3: Back closes Settings instead of the whole app
     BackHandler(enabled = showConnectOverlay) { showConnectOverlay = false }
 
-    LaunchedEffect(showStartupIntro) {
-        if (showStartupIntro) {
-            delay(2550L)
+    LaunchedEffect(Unit) {
+        introStarted = true
+        if (skipWebIntro) showStartupIntro = false
+    }
+
+    // The web scene ends the intro on its "handoff" cue; this fallback covers a slow start.
+    // 4500 ms from first composition if no cue ever arrives; restarted at 3500 ms by the first
+    // cue (display is at 0.7 s, handoff 1.9 s later), so a late-starting intro is not cut short.
+    // It ends the intro and tells the page to skip (window.skipIntro: no sound, no cues).
+    LaunchedEffect(introVisible, introClockSeen) {
+        if (introVisible) {
+            delay(if (introClockSeen) 3500L else 4500L)
             showStartupIntro = false
+            introSkipSignal += 1
+            introFeedback?.stop()
+        }
+    }
+
+    // Free the SoundPool about 1 s after the intro ends (the last clip has finished by then).
+    // The DisposableEffect above stays as the backstop; release() is idempotent.
+    LaunchedEffect(introVisible) {
+        if (!introVisible && introFeedback != null) {
+            delay(1000L)
+            introFeedback?.release()
+        }
+    }
+
+    // Backgrounded mid-intro: end the intro and silence it (no hiss over the launcher).
+    // ON_STOP, not ON_PAUSE: the notification-permission dialog pauses the Activity on first run.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (showStartupIntro && !skipWebIntro) {
+            showStartupIntro = false
+            introSkipSignal += 1
+            introFeedback?.stop()
         }
     }
 
@@ -159,12 +219,36 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
             acceleratedCycle = acceleratedCycle,
             dialStepSignal = dialSignal,
             modifier = Modifier.fillMaxSize(),
-            skipIntro = skipWebIntro
+            skipIntro = skipWebIntro,
+            onIntroCue = { cue ->
+                val action = introActionFor(cue)
+                // Cues after the intro ended (tap, handoff or fallback) are ignored
+                // (reads the state, not the captured introVisible, so it is never a frame stale)
+                if (showStartupIntro && !skipWebIntro && action != IntroAction.NONE) {
+                    introClockSeen = true
+                    if (action == IntroAction.END_INTRO) {
+                        showStartupIntro = false
+                    } else if (introFeedbackEnabled) {
+                        // Haptics follow the setting alone; sound also needs ringer + idle radio
+                        val soundOn = shouldPlayIntroSound(
+                            enabled = introFeedbackEnabled,
+                            ringerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_SILENT,
+                            // Also true when other audio (e.g. Spotify on its own) is already playing
+                            radioActive = radioState.mode == RadioMode.PODCAST || radioState.mode == RadioMode.MUSIC ||
+                                audioManager?.isMusicActive == true,
+                            isRecreation = skipWebIntro
+                        )
+                        introFeedback?.handle(action, soundOn, hapticView)
+                    }
+                }
+            },
+            introSkipSignal = introSkipSignal,
+            introLandingDp = introLandingDp
         )
 
-        // Main UI fades in cleanly as the 3D crest flies into the top-left corner
+        // Main UI fades in cleanly as the 3D boombox flies into the top-left corner
         AnimatedVisibility(
-            visible = !showStartupIntro,
+            visible = !introVisible,
             enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
             exit = fadeOut(tween(150))
         ) {
@@ -202,14 +286,19 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
             )
         }
 
-        // Cinematic Letter-by-Letter Slide-Reveal Startup Overlay (synced to 3D GLB dissection)
-        AnimatedVisibility(
-            visible = showStartupIntro,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(320))
-        ) {
-            StartupLetterRevealOverlay(
-                onSkip = { showStartupIntro = false }
+        // Transparent tap-to-skip layer over the 3D boombox intro (the web scene draws everything)
+        if (introVisible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        showStartupIntro = false
+                        introSkipSignal += 1
+                        introFeedback?.stop()
+                    }
             )
         }
 
@@ -249,6 +338,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     updateState = updateState,
                     selectedTheme = selectedTheme,
                     acceleratedCycle = acceleratedCycle,
+                    introFeedbackEnabled = introFeedbackEnabled,
                     sha1Fingerprint = viewModel.sha1Fingerprint,
                     onSaveClientId = viewModel::saveClientId,
                     onStartLogin = { viewModel.startSpotifyLogin(context) },
@@ -259,6 +349,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     onInstallUpdate = { viewModel.installUpdate(context) },
                     onSelectTheme = viewModel::selectTheme,
                     onSetAcceleratedCycle = viewModel::setAcceleratedCycle,
+                    onSetIntroFeedbackEnabled = viewModel::setIntroFeedbackEnabled,
                     onCopied = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
                 )
             }
@@ -267,73 +358,3 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
 }
 
 private fun Int.absoluteValue(): Int = if (this < 0) -this else this
-
-@Composable
-private fun StartupLetterRevealOverlay(onSkip: () -> Unit) {
-    val letters = listOf("K", "U", "N", "T", " ", "F", "M")
-    var revealedCount by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        // Wait briefly while 3D rings dissect open to reveal the K monogram
-        delay(680L)
-        for (i in 1..letters.size) {
-            revealedCount = i
-            delay(115L)
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onSkip
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(top = 210.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                letters.forEachIndexed { idx, ch ->
-                    val isGold = idx >= 5
-                    Box(modifier = Modifier.clipToBounds()) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = idx < revealedCount,
-                            enter = slideInVertically(
-                                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                                initialOffsetY = { it }
-                            ) + fadeIn(tween(240))
-                        ) {
-                            Text(
-                                text = ch,
-                                fontFamily = PlusJakartaSans,
-                                fontSize = if (ch == " ") 18.sp else 36.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 3.sp,
-                                color = if (isGold) Color(0xFFE8A838) else Color(0xFFF5F2EB)
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            AnimatedVisibility(
-                visible = revealedCount >= letters.size,
-                enter = fadeIn(tween(300))
-            ) {
-                Text(
-                    text = "Tuning your frequency…",
-                    fontFamily = PlusJakartaSans,
-                    fontSize = 13.sp,
-                    color = Color(0xFFF5F2EB).copy(alpha = 0.65f)
-                )
-            }
-        }
-    }
-}

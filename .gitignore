@@ -12,3 +12,4 @@ Thumbs.db
 _qa/
 _old_apks/
 _keystore_backup/
+__pycache__/

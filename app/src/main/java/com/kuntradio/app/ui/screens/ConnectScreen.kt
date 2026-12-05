@@ -89,6 +89,7 @@ fun ConnectScreen(
     updateState: UpdateUiState,
     selectedTheme: String,
     acceleratedCycle: Boolean,
+    introFeedbackEnabled: Boolean,
     sha1Fingerprint: String,
     onSaveClientId: (String) -> Unit,
     onStartLogin: () -> Unit,
@@ -99,6 +100,7 @@ fun ConnectScreen(
     onInstallUpdate: () -> Unit,
     onSelectTheme: (String) -> Unit,
     onSetAcceleratedCycle: (Boolean) -> Unit,
+    onSetIntroFeedbackEnabled: (Boolean) -> Unit,
     onCopied: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -578,6 +580,40 @@ fun ConnectScreen(
                 Switch(
                     checked = acceleratedCycle,
                     onCheckedChange = onSetAcceleratedCycle,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF090D0A),
+                        checkedTrackColor = AccentGold
+                    )
+                )
+            }
+
+            HorizontalDivider(color = DividerLine)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Startup sound and vibration",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = 14.sp,
+                        color = InkPrimary
+                    )
+                    Text(
+                        text = if (introFeedbackEnabled) "Radio hiss, ticks and buzz as the logo lights up" else "Silent startup",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.sp,
+                        color = InkMuted
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = introFeedbackEnabled,
+                    onCheckedChange = onSetIntroFeedbackEnabled,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color(0xFF090D0A),
                         checkedTrackColor = AccentGold

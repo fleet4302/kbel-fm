@@ -2,6 +2,9 @@ package com.kuntradio.app.ui.components
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -9,11 +12,32 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.kuntradio.app.radio.RadioMode
+
+/** Cue names from the web scene are short lowercase tokens (display, letter0…letter5, tuned, handoff, done). */
+private val INTRO_CUE_NAME = Regex("^[a-z0-9]{1,12}$")
+
+/**
+ * JS bridge exposed to xmb_bg.html as `window.KuntIntro`. The page calls onCue(name) on a WebView
+ * binder thread; the name is validated and handed to the main thread. Internal (public in
+ * bytecode) rather than private, since the WebView calls onCue from outside this package.
+ */
+internal class KuntIntroBridge(private val deliverCue: (String) -> Unit) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Nullable so a JS call with undefined/null is ignored instead of throwing on the binder thread.
+    @JavascriptInterface
+    fun onCue(name: String?) {
+        if (name == null || !INTRO_CUE_NAME.matches(name)) return
+        mainHandler.post { deliverCue(name) }
+    }
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -24,10 +48,19 @@ fun Ps3WaveBackground(
     dialStepSignal: Int,
     modifier: Modifier = Modifier,
     /** True when the Activity was recreated after the intro already played (L10). */
-    skipIntro: Boolean = false
+    skipIntro: Boolean = false,
+    /** Called on the main thread with each intro cue name the web scene reaches. */
+    onIntroCue: (String) -> Unit = {},
+    /** Each change (other than 0) hides the intro radio at once and stops its later cues. */
+    introSkipSignal: Int = 0,
+    /** Where the radio lands at the end of the intro: centre x, centre y and size, in dp. */
+    introLandingDp: Triple<Float, Float, Float>? = null
 ) {
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
     val pageLoaded = remember { mutableStateOf(false) }
+    // The WebView and its bridge are created once; read the latest callback and landing spot.
+    val currentOnIntroCue by rememberUpdatedState(onIntroCue)
+    val currentIntroLandingDp by rememberUpdatedState(introLandingDp)
 
     val jsMode = when (mode) {
         RadioMode.PODCAST -> "talk"
@@ -63,6 +96,9 @@ fun Ps3WaveBackground(
                             "window.setVisualTheme && window.setVisualTheme('$theme'); window.setAcceleratedCycle && window.setAcceleratedCycle($acceleratedCycle); window.setRadioVisualState && window.setRadioVisualState('$jsMode');",
                             null
                         )
+                        currentIntroLandingDp?.let { (x, y, size) ->
+                            view?.evaluateJavascript(introLandingJs(x, y, size), null)
+                        }
                     }
                 }
                 settings.apply {
@@ -79,6 +115,8 @@ fun Ps3WaveBackground(
                     useWideViewPort = true
                     loadWithOverviewMode = true
                 }
+                // Added before loadUrl so the very first page load already sees window.KuntIntro.
+                addJavascriptInterface(KuntIntroBridge { name -> currentOnIntroCue(name) }, "KuntIntro")
                 loadUrl(
                     if (skipIntro) "file:///android_asset/xmb_bg.html?skipIntro=1"
                     else "file:///android_asset/xmb_bg.html"
@@ -109,4 +147,28 @@ fun Ps3WaveBackground(
             )
         }
     }
+
+    // Tap-to-skip. Also runs once the page has loaded if the tap came before it did.
+    LaunchedEffect(introSkipSignal, pageLoaded.value, webViewRef.value) {
+        if (pageLoaded.value && introSkipSignal != 0) {
+            webViewRef.value?.evaluateJavascript(
+                "window.skipIntro && window.skipIntro();",
+                null
+            )
+        }
+    }
+
+    // The landing spot depends on the status-bar inset, which can arrive after the page loads.
+    LaunchedEffect(introLandingDp, pageLoaded.value, webViewRef.value) {
+        val landing = introLandingDp
+        if (pageLoaded.value && landing != null) {
+            webViewRef.value?.evaluateJavascript(
+                introLandingJs(landing.first, landing.second, landing.third),
+                null
+            )
+        }
+    }
 }
+
+private fun introLandingJs(x: Float, y: Float, size: Float): String =
+    "window.setIntroLanding && window.setIntroLanding($x, $y, $size);"

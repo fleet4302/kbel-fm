@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -79,6 +80,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +90,7 @@ import androidx.compose.ui.util.lerp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size
+import com.kuntradio.app.R
 import com.kuntradio.app.data.StationEntity
 import com.kuntradio.app.radio.RadioMode
 import com.kuntradio.app.radio.RadioUiState
@@ -224,6 +227,12 @@ fun XmbHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Still boombox logo: the startup intro's 3D radio lands exactly here (MainActivity introLandingDp)
+                Image(
+                    painterResource(R.drawable.logo_boombox),
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp)
+                )
                 Text(
                     text = "KUNT FM",
                     fontFamily = PlusJakartaSans,

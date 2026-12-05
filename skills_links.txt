@@ -1,0 +1,52 @@
+================================================================================
+UI / UX / DESIGN / TASTE
+================================================================================
+- taste-skill: https://github.com/Leonxlnx/taste-skill
+- ui-ux-pro-max-skill: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
+- aurea-ui-skill: https://github.com/lmtien196/aurea-ui-skill
+- ux-skill: https://github.com/Laith0003/ux-skill
+- design-skills: https://github.com/carvalhosauro/design-skills
+- interface-craft: https://github.com/thanhduy1706/interface-craft
+- mixo-app-style: https://github.com/mixocreative/mixo-app-style
+- motion-web: https://github.com/feitangyuan/motion-web
+- holo-card-studio: https://github.com/EverettFish/holo-card-studio
+
+================================================================================
+THREE.JS & 3D GRAPHICS
+================================================================================
+- threejs-awesome-graphics-agent-skills: https://github.com/scottstts/Threejs-Awesome-Graphics-Agent-Skills
+- three-agent-skills: https://github.com/emalorenzo/three-agent-skills
+- mint-threejs-skills: https://github.com/mintdotgg/mint-threejs-skills
+- open-3d-skills: https://github.com/Moh4696/open-3d-skills
+- 3dviz-pro-max: https://github.com/viettranx/3dviz-pro-max
+- threejs-architecture-effects: https://github.com/lhlGitHub/threejs-architecture-effects
+- procedural-clouds-threejs: https://github.com/CK42BB/procedural-clouds-threejs
+- cutaway: https://github.com/Nyxera0x/cutaway
+
+================================================================================
+REVERSE ENGINEERING & SECURITY (REA / REVERSE-SKILL)
+================================================================================
+- rea (Reverse Engineer Anything): https://github.com/morluto/rea
+- reverse-skill: https://github.com/zhaoxuya520/reverse-skill
+
+================================================================================
+GAME DEV
+================================================================================
+- gamedev-skills (awesome-gamedev-agent-skills): https://github.com/gamedev-skills/awesome-gamedev-agent-skills
+- rea-games: https://github.com/erkamyaman/rea-games
+- reference-to-game: https://github.com/gokayfem/reference-to-game
+
+================================================================================
+VIDEO / MEDIA / SHORTS
+================================================================================
+- ffmpeg-skill: https://github.com/kajisho5/ffmpeg-skill
+- claude-animated-shorts: https://github.com/mromidev/claude-animated-shorts
+- claude-shorts-skills: https://github.com/fahniazz/claude-shorts-skills
+
+================================================================================
+BROWSER / RESEARCH / OBSIDIAN / SKILL DISCOVERY
+================================================================================
+- browser-skill: https://github.com/Tencent/BrowserSkill
+- obsidian-skills: https://github.com/obsidianmd/obsidian-skills
+- last30days-skill: https://github.com/mvanhorn/last30days-skill
+- agentic-awesome-skills: https://github.com/sickn33/agentic-awesome-skills
