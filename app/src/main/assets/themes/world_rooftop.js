@@ -273,15 +273,15 @@ window.KuntWorlds = window.KuntWorlds || {};
       update({ dt, simTime, solar, energy, rain, skyMat, sceneFog, weather, birds }) {
         // Moody rainy metropolitan dusk / neon-hazed overcast night
         tmpZenith.setHex(0x050A14)
-          .lerp(new THREE.Color(0x22384F), solar.dayFactor * 0.85)
-          .lerp(new THREE.Color(0x161E34), solar.twilightFactor * 0.6);
+          .lerp(KuntColor(0x22384F), solar.dayFactor * 0.85)
+          .lerp(KuntColor(0x161E34), solar.twilightFactor * 0.6);
         tmpHorizon.setHex(0x152236)
-          .lerp(new THREE.Color(0x6D8296), solar.dayFactor * 0.85)
-          .lerp(new THREE.Color(0xC67B4E), solar.twilightFactor * 0.72);
+          .lerp(KuntColor(0x6D8296), solar.dayFactor * 0.85)
+          .lerp(KuntColor(0xC67B4E), solar.twilightFactor * 0.72);
 
         skyMat.uniforms.uZenithCol.value.copy(tmpZenith);
         skyMat.uniforms.uHorizonCol.value.copy(tmpHorizon);
-        skyMat.uniforms.uCloudLight.value.setHex(0x3B4C64).lerp(new THREE.Color(0xD8E2EC), solar.dayFactor * 0.65);
+        skyMat.uniforms.uCloudLight.value.setHex(0x3B4C64).lerp(KuntColor(0xD8E2EC), solar.dayFactor * 0.65);
         skyMat.uniforms.uCloudShadow.value.setHex(0x0B121C);
         skyMat.uniforms.uCloudCover.value = 0.72;
         skyMat.uniforms.uRain.value = Math.max(0.55, rain);

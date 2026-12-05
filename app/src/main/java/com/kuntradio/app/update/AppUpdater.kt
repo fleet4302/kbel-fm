@@ -29,7 +29,21 @@ data class UpdateUiState(
     val hasUpdate: Boolean
         get() = !latestVersion.isNullOrBlank() &&
             !downloadUrl.isNullOrBlank() &&
-            latestVersion.removePrefix("v") != currentVersion.removePrefix("v")
+            isNewerVersion(latestVersion, currentVersion)
+}
+
+/** Semantic "a > b" for tags like v3.3.1 / 3.4.0 (never offers a downgrade). */
+internal fun isNewerVersion(a: String, b: String): Boolean {
+    fun parts(v: String) = v.trim().removePrefix("v").split('.', '-')
+        .map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+    val pa = parts(a)
+    val pb = parts(b)
+    for (i in 0 until maxOf(pa.size, pb.size)) {
+        val x = pa.getOrElse(i) { 0 }
+        val y = pb.getOrElse(i) { 0 }
+        if (x != y) return x > y
+    }
+    return false
 }
 
 private data class GitHubRelease(
@@ -51,10 +65,7 @@ class AppUpdater(
     companion object {
         private const val PREFS_NAME = "kunt_fm_prefs"
         private const val KEY_GITHUB_REPO = "github_repo"
-        private const val KEY_THEME = "visual_theme"
-        private const val KEY_ACCELERATED_CYCLE = "accelerated_cycle"
         const val DEFAULT_GITHUB_REPO = "fleet4302/kunt-fm"
-        const val DEFAULT_THEME = "forest"
     }
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -66,26 +77,6 @@ class AppUpdater(
         )
     )
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
-
-    private val _selectedTheme = MutableStateFlow(
-        prefs.getString(KEY_THEME, DEFAULT_THEME) ?: DEFAULT_THEME
-    )
-    val selectedTheme: StateFlow<String> = _selectedTheme.asStateFlow()
-
-    private val _acceleratedCycle = MutableStateFlow(
-        prefs.getBoolean(KEY_ACCELERATED_CYCLE, false)
-    )
-    val acceleratedCycle: StateFlow<Boolean> = _acceleratedCycle.asStateFlow()
-
-    fun saveTheme(themeId: String) {
-        prefs.edit().putString(KEY_THEME, themeId).apply()
-        _selectedTheme.value = themeId
-    }
-
-    fun saveAcceleratedCycle(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ACCELERATED_CYCLE, enabled).apply()
-        _acceleratedCycle.value = enabled
-    }
 
     fun saveGithubRepo(repo: String) {
         val cleaned = repo.trim()
@@ -127,7 +118,7 @@ class AppUpdater(
                 val tag = rel.tagName.orEmpty().trim()
                 val apkAsset = rel.assets.firstOrNull { it.name?.endsWith(".apk", ignoreCase = true) == true }
                 val latestClean = tag.removePrefix("v")
-                val upToDate = latestClean.isBlank() || latestClean == BuildConfig.VERSION_NAME.removePrefix("v")
+                val upToDate = latestClean.isBlank() || !isNewerVersion(latestClean, BuildConfig.VERSION_NAME)
 
                 _updateState.value = _updateState.value.copy(
                     isChecking = false,
@@ -169,14 +160,18 @@ class AppUpdater(
                     apkFile.outputStream().use { output ->
                         val buf = ByteArray(16 * 1024)
                         var copied = 0L
+                        var lastPercent = -1
                         while (true) {
                             val read = input.read(buf)
                             if (read <= 0) break
                             output.write(buf, 0, read)
                             copied += read
-                            _updateState.value = _updateState.value.copy(
-                                downloadProgress = (copied.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                            )
+                            // Emit at most ~100 progress updates instead of one per 16 KB chunk
+                            val percent = ((copied * 100) / total).toInt().coerceIn(0, 100)
+                            if (percent != lastPercent) {
+                                lastPercent = percent
+                                _updateState.value = _updateState.value.copy(downloadProgress = percent / 100f)
+                            }
                         }
                     }
                 }

@@ -2,6 +2,7 @@ package com.kuntradio.app
 
 import android.app.Application
 import com.kuntradio.app.data.KuntRadioDatabase
+import com.kuntradio.app.data.SettingsStore
 import com.kuntradio.app.radio.AudioFader
 import com.kuntradio.app.radio.ChapterResolver
 import com.kuntradio.app.radio.RadioEngine
@@ -10,6 +11,8 @@ import com.kuntradio.app.spotify.SpotifyRemoteController
 import com.kuntradio.app.spotify.SpotifyWebApi
 import com.kuntradio.app.update.AppUpdater
 import com.kuntradio.app.util.CrashReporter
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class KuntRadioApp : Application() {
     lateinit var authManager: SpotifyAuthManager
@@ -26,19 +29,35 @@ class KuntRadioApp : Application() {
         private set
     lateinit var appUpdater: AppUpdater
         private set
+    lateinit var settingsStore: SettingsStore
+        private set
     lateinit var radioEngine: RadioEngine
         private set
 
+    /** One shared HTTP client (connection pool + thread pool) for Spotify, chapters and updates. */
+    val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
     override fun onCreate() {
         super.onCreate()
-        CrashReporter.install(this)
-        authManager = SpotifyAuthManager(this)
-        webApi = SpotifyWebApi(authManager)
+        CrashReporter.install(this) {
+            if (::audioFader.isInitialized) audioFader.restoreImmediately()
+        }
+        authManager = SpotifyAuthManager(this, httpClient)
+        webApi = SpotifyWebApi(authManager, httpClient)
         remoteController = SpotifyRemoteController(this, authManager)
         database = KuntRadioDatabase.getInstance(this)
-        chapterResolver = ChapterResolver()
+        chapterResolver = ChapterResolver(httpClient)
         audioFader = AudioFader(this)
-        appUpdater = AppUpdater(this)
+        // A previous process may have died mid-fade with the media volume turned down
+        audioFader.recoverAfterProcessDeath()
+        appUpdater = AppUpdater(this, httpClient)
+        settingsStore = SettingsStore(this)
         radioEngine = RadioEngine(
             webApi = webApi,
             remoteController = remoteController,

@@ -19,10 +19,19 @@ object CrashReporter {
     @Volatile
     private var appContext: Context? = null
 
-    fun install(context: Context) {
+    /**
+     * @param onCrash runs first inside the uncaught-exception handler (e.g. put the user's media
+     * volume back if a fade was in flight). Must be fast and must not throw.
+     */
+    fun install(context: Context, onCrash: () -> Unit = {}) {
         appContext = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                onCrash()
+            } catch (_: Throwable) {
+                // Never fail inside crash handler
+            }
             try {
                 writeCrashReport(context.applicationContext, thread.name, throwable)
             } catch (_: Throwable) {

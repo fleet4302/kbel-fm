@@ -19,7 +19,11 @@ abstract class KuntRadioDatabase : RoomDatabase() {
                     context.applicationContext,
                     KuntRadioDatabase::class.java,
                     "kunt_radio.db"
-                ).build().also { INSTANCE = it }
+                )
+                    // L7: stations are just presets that rebuild in one tap, so a future schema
+                    // bump without a written Migration resets them instead of crashing on launch.
+                    .fallbackToDestructiveMigration()
+                    .build().also { INSTANCE = it }
             }
         }
     }

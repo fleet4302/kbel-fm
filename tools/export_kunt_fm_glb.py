@@ -255,6 +255,6 @@ def export_glb(out_path):
 
 if __name__ == "__main__":
     out = os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "..", "app", "src", "main", "assets", "kunt_fm_logo.glb")
+        os.path.join(os.path.dirname(__file__), "kunt_fm_logo.glb")
     )
     export_glb(out)

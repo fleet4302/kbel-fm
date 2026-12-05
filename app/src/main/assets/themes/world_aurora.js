@@ -332,15 +332,15 @@ window.KuntWorlds = window.KuntWorlds || {};
         const auroraAmt = 0.45 + 0.55 * solar.nightFactor + 0.35 * solar.twilightFactor;
 
         tmpZenith.setHex(0x030A14)
-          .lerp(new THREE.Color(0x163858), solar.dayFactor * 0.75)
-          .lerp(new THREE.Color(0x0D1B30), solar.twilightFactor * 0.5);
+          .lerp(KuntColor(0x163858), solar.dayFactor * 0.75)
+          .lerp(KuntColor(0x0D1B30), solar.twilightFactor * 0.5);
         tmpHorizon.setHex(0x0B2428)
-          .lerp(new THREE.Color(0x6E9EB4), solar.dayFactor * 0.75)
-          .lerp(new THREE.Color(0x1E464C), solar.twilightFactor * 0.6);
+          .lerp(KuntColor(0x6E9EB4), solar.dayFactor * 0.75)
+          .lerp(KuntColor(0x1E464C), solar.twilightFactor * 0.6);
 
         skyMat.uniforms.uZenithCol.value.copy(tmpZenith);
         skyMat.uniforms.uHorizonCol.value.copy(tmpHorizon);
-        skyMat.uniforms.uCloudLight.value.setHex(0x2E5C64).lerp(new THREE.Color(0xDDEEF4), solar.dayFactor * 0.7);
+        skyMat.uniforms.uCloudLight.value.setHex(0x2E5C64).lerp(KuntColor(0xDDEEF4), solar.dayFactor * 0.7);
         skyMat.uniforms.uCloudShadow.value.setHex(0x061018);
         skyMat.uniforms.uCloudCover.value = 0.22 + rain * 0.25;
         skyMat.uniforms.uRain.value = 0.0;
@@ -367,7 +367,7 @@ window.KuntWorlds = window.KuntWorlds || {};
         lakeMat.uniforms.uTime.value = simTime;
         lakeMat.uniforms.uAuroraStrength.value = auroraAmt;
         lakeMat.uniforms.uSkyCol.value.copy(tmpHorizon).lerp(tmpZenith, 0.35);
-        lakeMat.uniforms.uSnowCol.value.setHex(0x3A586C).lerp(new THREE.Color(0xB8D4E6), solar.dayFactor * 0.75);
+        lakeMat.uniforms.uSnowCol.value.setHex(0x3A586C).lerp(KuntColor(0xB8D4E6), solar.dayFactor * 0.75);
         lakeMat.uniforms.uFogCol.value.copy(sceneFog.color);
 
         for (let i = 0; i < trees.length; i++) {

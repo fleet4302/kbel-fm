@@ -233,16 +233,16 @@ window.KuntWorlds = window.KuntWorlds || {};
       update({ dt, simTime, solar, energy, rain, skyMat, sceneFog, weather, birds }) {
         // Radiant ethereal sky: golden azure day -> rose-pearl dusk -> starlit silver-lavender sanctuary night
         tmpZenith.setHex(0x1B2644)
-          .lerp(new THREE.Color(0x4E82B4), solar.dayFactor)
-          .lerp(new THREE.Color(0x524572), solar.twilightFactor * 0.65);
+          .lerp(KuntColor(0x4E82B4), solar.dayFactor)
+          .lerp(KuntColor(0x524572), solar.twilightFactor * 0.65);
         tmpHorizon.setHex(0x5A5876)
-          .lerp(new THREE.Color(0xFBE4B8), solar.dayFactor * 0.88 + solar.twilightFactor * 0.55)
-          .lerp(new THREE.Color(0xF5BE9E), solar.twilightFactor * 0.6);
+          .lerp(KuntColor(0xFBE4B8), solar.dayFactor * 0.88 + solar.twilightFactor * 0.55)
+          .lerp(KuntColor(0xF5BE9E), solar.twilightFactor * 0.6);
 
         skyMat.uniforms.uZenithCol.value.copy(tmpZenith);
         skyMat.uniforms.uHorizonCol.value.copy(tmpHorizon);
-        skyMat.uniforms.uCloudLight.value.setHex(0xB8C2DC).lerp(new THREE.Color(0xFFFDF5), solar.dayFactor * 0.85 + solar.twilightFactor * 0.5);
-        skyMat.uniforms.uCloudShadow.value.setHex(0x3D4364).lerp(new THREE.Color(0xB2A8C2), solar.dayFactor * 0.75);
+        skyMat.uniforms.uCloudLight.value.setHex(0xB8C2DC).lerp(KuntColor(0xFFFDF5), solar.dayFactor * 0.85 + solar.twilightFactor * 0.5);
+        skyMat.uniforms.uCloudShadow.value.setHex(0x3D4364).lerp(KuntColor(0xB2A8C2), solar.dayFactor * 0.75);
         skyMat.uniforms.uCloudCover.value = 0.56;
         skyMat.uniforms.uRain.value = 0.0;
         skyMat.uniforms.uShowAurora.value = 0.0;

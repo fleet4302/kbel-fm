@@ -6,13 +6,48 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/**
+ * Fades the phone's real STREAM_MUSIC volume for radio-style transitions.
+ *
+ * The pre-fade volume is persisted to SharedPreferences while a fade is in flight, so if the
+ * process dies mid-fade (crash, OOM kill, force-stop) the next app start can put the user's
+ * volume back instead of leaving the phone silent. See [recoverAfterProcessDeath].
+ */
 class AudioFader(context: Context) {
+    companion object {
+        private const val PREFS_NAME = "kunt_fm_fader"
+        private const val KEY_PENDING_RESTORE = "pending_restore_volume"
+    }
+
     private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     @Volatile
     private var savedVolume: Int? = null
+        set(value) {
+            field = value
+            // commit() (synchronous) so the value survives an immediate process death
+            if (value != null) {
+                prefs.edit().putInt(KEY_PENDING_RESTORE, value).commit()
+            } else {
+                prefs.edit().remove(KEY_PENDING_RESTORE).commit()
+            }
+        }
 
     fun currentVolume(): Int = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+
+    /**
+     * Called once at process start. Any persisted value is from a previous process that died
+     * mid-fade, so restore it and clear the marker.
+     */
+    fun recoverAfterProcessDeath() {
+        if (!prefs.contains(KEY_PENDING_RESTORE)) return
+        val restore = prefs.getInt(KEY_PENDING_RESTORE, -1)
+        prefs.edit().remove(KEY_PENDING_RESTORE).commit()
+        if (restore > 0 && currentVolume() < restore) {
+            setVolumeSilent(restore)
+        }
+    }
 
     /**
      * Smoothly fades STREAM_MUSIC down to 0 without showing the system volume UI.
@@ -71,7 +106,8 @@ class AudioFader(context: Context) {
     }
 
     /**
-     * Immediately restores volume if a fade was interrupted (e.g., user hits Stop/Pause or error).
+     * Immediately restores volume if a fade was interrupted (e.g., user hits Stop/Pause, error,
+     * or an uncaught crash).
      */
     fun restoreImmediately() {
         val restore = savedVolume ?: return

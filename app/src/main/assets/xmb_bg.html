@@ -69,14 +69,47 @@
   const weather = window.KuntEngine.createWeatherParticles(scene);
   const birds = window.KuntEngine.createBirdFlock(scene);
 
-  // Lazy-instantiated 8 Living Worlds
+  // Lazy-instantiated 9 Living Worlds. At most MAX_LOADED_WORLDS stay in GPU memory (the active
+  // one + the previous, so toggling back is instant); older ones are disposed (v3.3.1).
+  const MAX_LOADED_WORLDS = 2;
   const worldInstances = {};
+  const worldOrder = []; // least-recently-used first
   let activeThemeId = "forest";
+
+  function disposeWorld(id) {
+    const w = worldInstances[id];
+    if (!w) return;
+    scene.remove(w.group);
+    w.group.traverse(function (o) {
+      if (o.geometry) o.geometry.dispose();
+      const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+      mats.forEach(function (m) {
+        Object.keys(m).forEach(function (k) {
+          const v = m[k];
+          if (v && v.isTexture) v.dispose();
+        });
+        if (m.uniforms) {
+          Object.keys(m.uniforms).forEach(function (k) {
+            const v = m.uniforms[k] && m.uniforms[k].value;
+            if (v && v.isTexture) v.dispose();
+          });
+        }
+        m.dispose();
+      });
+    });
+    delete worldInstances[id];
+  }
 
   function ensureWorld(id) {
     const validId = window.KuntWorlds[id] ? id : "forest";
     if (!worldInstances[validId]) {
       worldInstances[validId] = window.KuntWorlds[validId](scene);
+    }
+    const at = worldOrder.indexOf(validId);
+    if (at >= 0) worldOrder.splice(at, 1);
+    worldOrder.push(validId);
+    while (worldOrder.length > MAX_LOADED_WORLDS) {
+      disposeWorld(worldOrder.shift());
     }
     Object.keys(worldInstances).forEach((key) => {
       worldInstances[key].group.visible = (key === validId);
@@ -172,7 +205,14 @@
     }
   }
 
+  // Cap rendering at ~60 fps. requestAnimationFrame follows the display, which is 120 Hz on the
+  // Pixel 10 Pro XL - double the GPU work for a background with no visible gain (v3.3.1).
+  const MIN_FRAME_MS = 1000 / 60 - 1.5;
+  let lastRenderAt = 0;
+
   function animate(now) {
+    if (now - lastRenderAt < MIN_FRAME_MS) return;
+    lastRenderAt = now;
     syncViewportIfNeeded();
     const dt = Math.min((now - lastTime) * 0.001, 0.05);
     lastTime = now;

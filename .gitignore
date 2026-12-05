@@ -9,3 +9,6 @@ local.properties
 *.keystore
 .DS_Store
 Thumbs.db
+_qa/
+_old_apks/
+_keystore_backup/

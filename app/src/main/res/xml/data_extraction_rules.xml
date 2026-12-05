@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- L1: keep Spotify tokens and the in-flight fade marker out of cloud backups and device transfer -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="kunt_radio_auth.xml" />
+        <exclude domain="sharedpref" path="kunt_fm_fader.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="kunt_radio_auth.xml" />
+        <exclude domain="sharedpref" path="kunt_fm_fader.xml" />
+    </device-transfer>
+</data-extraction-rules>

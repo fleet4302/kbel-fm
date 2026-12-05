@@ -13,8 +13,8 @@ android {
         applicationId = "com.kuntradio.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "3.3.0"
+        versionCode = 21
+        versionName = "3.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -24,6 +24,8 @@ android {
 
     buildTypes {
         release {
+            // Shipped build since v3.3.1 (faster, non-debuggable). Signed with the same debug key
+            // as every earlier release, so the in-app GitHub updater installs it over them.
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -97,4 +99,6 @@ dependencies {
     implementation("androidx.media:media:1.7.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
 }

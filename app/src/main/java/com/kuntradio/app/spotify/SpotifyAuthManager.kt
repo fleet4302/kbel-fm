@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -50,6 +52,7 @@ class SpotifyAuthManager(
         private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_EXPIRES_AT = "expires_at"
         private const val KEY_CODE_VERIFIER = "code_verifier"
+        private const val KEY_OAUTH_STATE = "oauth_state"
         private const val KEY_DISPLAY_NAME = "display_name"
         private const val KEY_IS_PREMIUM = "is_premium"
 
@@ -66,6 +69,13 @@ class SpotifyAuthManager(
     }
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /**
+     * Only one token refresh at a time (M1). Spotify can rotate the refresh token on each use,
+     * so two parallel refreshes with the same old token made one of them fail with 400 and
+     * the app logged the user out.
+     */
+    private val refreshMutex = Mutex()
 
     private val _authState = MutableStateFlow(loadInitialState())
     val authState: StateFlow<AuthState> = _authState.asStateFlow()
@@ -100,7 +110,11 @@ class SpotifyAuthManager(
 
         val verifier = generateCodeVerifier()
         val challenge = generateCodeChallenge(verifier)
-        prefs.edit().putString(KEY_CODE_VERIFIER, verifier).apply()
+        val state = generateCodeVerifier().take(32)
+        prefs.edit()
+            .putString(KEY_CODE_VERIFIER, verifier)
+            .putString(KEY_OAUTH_STATE, state)
+            .commit()
 
         val uri = Uri.Builder()
             .scheme("https")
@@ -111,6 +125,7 @@ class SpotifyAuthManager(
             .appendQueryParameter("redirect_uri", REDIRECT_URI)
             .appendQueryParameter("code_challenge_method", "S256")
             .appendQueryParameter("code_challenge", challenge)
+            .appendQueryParameter("state", state)
             .appendQueryParameter("scope", SCOPES)
             .appendQueryParameter("show_dialog", "true")
             .build()
@@ -141,6 +156,15 @@ class SpotifyAuthManager(
             return@withContext Result.failure(IllegalArgumentException("Missing authorization code."))
         }
 
+        // L3: reject callbacks that didn't come from the login we started
+        val expectedState = prefs.getString(KEY_OAUTH_STATE, null)
+        val returnedState = uri.getQueryParameter("state")
+        if (expectedState.isNullOrBlank() || expectedState != returnedState) {
+            val msg = "Sign-in response didn't match this login attempt. Please try again."
+            _authState.value = _authState.value.copy(error = msg)
+            return@withContext Result.failure(IllegalStateException(msg))
+        }
+
         val verifier = prefs.getString(KEY_CODE_VERIFIER, null)
             ?: return@withContext Result.failure(IllegalStateException("Missing PKCE verifier. Please retry login."))
         val clientId = getClientId()
@@ -168,6 +192,8 @@ class SpotifyAuthManager(
                 }
                 val token = gson.fromJson(text, TokenResponse::class.java)
                 saveTokens(token)
+                // One-time PKCE material is spent; don't keep it around
+                prefs.edit().remove(KEY_CODE_VERIFIER).remove(KEY_OAUTH_STATE).apply()
                 _authState.value = _authState.value.copy(isLoggedIn = true, error = null)
                 Result.success(Unit)
             }
@@ -178,12 +204,17 @@ class SpotifyAuthManager(
     }
 
     suspend fun getValidAccessToken(): String? = withContext(Dispatchers.IO) {
+        currentTokenIfFresh()?.let { return@withContext it }
+        refreshMutex.withLock {
+            // Another caller may have refreshed while we waited for the lock
+            currentTokenIfFresh() ?: refreshAccessToken()
+        }
+    }
+
+    private fun currentTokenIfFresh(): String? {
         val token = prefs.getString(KEY_ACCESS_TOKEN, null)
         val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L)
-        if (!token.isNullOrBlank() && System.currentTimeMillis() < expiresAt - 60_000L) {
-            return@withContext token
-        }
-        refreshAccessToken()
+        return if (!token.isNullOrBlank() && System.currentTimeMillis() < expiresAt - 60_000L) token else null
     }
 
     private fun refreshAccessToken(): String? {
@@ -206,7 +237,9 @@ class SpotifyAuthManager(
             httpClient.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    if (response.code == 400 || response.code == 401) {
+                    // Only a revoked/expired refresh token means "signed out"; anything else
+                    // (rate limit, server hiccup) is transient and must not log the user out.
+                    if (response.code == 400 && text.contains("invalid_grant")) {
                         logout()
                     }
                     return null
@@ -237,6 +270,7 @@ class SpotifyAuthManager(
             .remove(KEY_REFRESH_TOKEN)
             .remove(KEY_EXPIRES_AT)
             .remove(KEY_CODE_VERIFIER)
+            .remove(KEY_OAUTH_STATE)
             .remove(KEY_DISPLAY_NAME)
             .apply()
         _authState.value = AuthState(clientId = getClientId(), isLoggedIn = false)

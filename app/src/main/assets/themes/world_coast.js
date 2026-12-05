@@ -395,17 +395,17 @@ window.KuntWorlds = window.KuntWorlds || {};
       update({ dt, simTime, solar, energy, rain, skyMat, sceneFog, weather, birds }) {
         // Coastal Pacific day → rose-peach sunset → deep maritime indigo night
         tmpZenith.setHex(0x050E1A)
-          .lerp(new THREE.Color(0x1E5484), solar.dayFactor)
-          .lerp(new THREE.Color(0x1C2844), solar.twilightFactor * 0.65);
+          .lerp(KuntColor(0x1E5484), solar.dayFactor)
+          .lerp(KuntColor(0x1C2844), solar.twilightFactor * 0.65);
         tmpHorizon.setHex(0x102436)
-          .lerp(new THREE.Color(0x94C4D4), solar.dayFactor)
-          .lerp(new THREE.Color(0xE89262), solar.twilightFactor * 0.88);
+          .lerp(KuntColor(0x94C4D4), solar.dayFactor)
+          .lerp(KuntColor(0xE89262), solar.twilightFactor * 0.88);
         tmpCloudL.setHex(0x3B5870)
-          .lerp(new THREE.Color(0xFFF6EB), solar.dayFactor)
-          .lerp(new THREE.Color(0xFFC086), solar.twilightFactor * 0.85);
+          .lerp(KuntColor(0xFFF6EB), solar.dayFactor)
+          .lerp(KuntColor(0xFFC086), solar.twilightFactor * 0.85);
         tmpCloudS.setHex(0x0A1522)
-          .lerp(new THREE.Color(0x4C6B84), solar.dayFactor)
-          .lerp(new THREE.Color(0x283248), solar.twilightFactor * 0.6);
+          .lerp(KuntColor(0x4C6B84), solar.dayFactor)
+          .lerp(KuntColor(0x283248), solar.twilightFactor * 0.6);
 
         skyMat.uniforms.uZenithCol.value.copy(tmpZenith);
         skyMat.uniforms.uHorizonCol.value.copy(tmpHorizon);

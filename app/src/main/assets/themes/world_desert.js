@@ -274,17 +274,17 @@ window.KuntWorlds = window.KuntWorlds || {};
 
         // Blazing Southwest desert day → magenta/terracotta sunset → crystal Milky Way desert night
         tmpZenith.setHex(0x070716)
-          .lerp(new THREE.Color(0x1B4B85), solar.dayFactor)
-          .lerp(new THREE.Color(0x2A1432), solar.twilightFactor * 0.78);
+          .lerp(KuntColor(0x1B4B85), solar.dayFactor)
+          .lerp(KuntColor(0x2A1432), solar.twilightFactor * 0.78);
         tmpHorizon.setHex(0x1A1122)
-          .lerp(new THREE.Color(0xE0B482), solar.dayFactor)
-          .lerp(new THREE.Color(0xF07B3F), solar.twilightFactor * 0.92);
+          .lerp(KuntColor(0xE0B482), solar.dayFactor)
+          .lerp(KuntColor(0xF07B3F), solar.twilightFactor * 0.92);
         tmpCloudL.setHex(0x463B58)
-          .lerp(new THREE.Color(0xFFF3DE), solar.dayFactor)
-          .lerp(new THREE.Color(0xFFAF66), solar.twilightFactor * 0.88);
+          .lerp(KuntColor(0xFFF3DE), solar.dayFactor)
+          .lerp(KuntColor(0xFFAF66), solar.twilightFactor * 0.88);
         tmpCloudS.setHex(0x100B18)
-          .lerp(new THREE.Color(0x765848), solar.dayFactor)
-          .lerp(new THREE.Color(0x3B1D2C), solar.twilightFactor * 0.65);
+          .lerp(KuntColor(0x765848), solar.dayFactor)
+          .lerp(KuntColor(0x3B1D2C), solar.twilightFactor * 0.65);
 
         skyMat.uniforms.uZenithCol.value.copy(tmpZenith);
         skyMat.uniforms.uHorizonCol.value.copy(tmpHorizon);
@@ -305,8 +305,8 @@ window.KuntWorlds = window.KuntWorlds || {};
 
         floorMat.uniforms.uTime.value = scrollDist;
         floorMat.uniforms.uSunCol.value.copy(tmpCloudL);
-        floorMat.uniforms.uSandCol.value.setHex(0x3B1A16).lerp(new THREE.Color(0x8C4226), solar.dayFactor * 0.75 + solar.twilightFactor * 0.55);
-        floorMat.uniforms.uSandShadow.value.setHex(0x140A0D).lerp(new THREE.Color(0x421D15), solar.dayFactor * 0.65);
+        floorMat.uniforms.uSandCol.value.setHex(0x3B1A16).lerp(KuntColor(0x8C4226), solar.dayFactor * 0.75 + solar.twilightFactor * 0.55);
+        floorMat.uniforms.uSandShadow.value.setHex(0x140A0D).lerp(KuntColor(0x421D15), solar.dayFactor * 0.65);
         floorMat.uniforms.uFogCol.value.copy(sceneFog.color);
         floorMat.uniforms.uNight.value = solar.nightFactor;
 

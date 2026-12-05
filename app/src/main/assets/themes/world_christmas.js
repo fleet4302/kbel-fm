@@ -760,6 +760,7 @@ window.KuntWorlds = window.KuntWorlds || {};
     starTopper.scale.set(0.68, 0.68, 1);
     group.add(starTopper);
 
+    const xmasSunDir = new THREE.Vector3(); // reused every frame (no per-frame allocation)
     const tmpZenith = new THREE.Color();
     const tmpHorizon = new THREE.Color();
     const tmpCloudL = new THREE.Color();
@@ -774,17 +775,17 @@ window.KuntWorlds = window.KuntWorlds || {};
 
         // Crisp winter day → rose-gold dusk → deep Christmas Eve starry indigo
         tmpZenith.setHex(0x060D1C)
-          .lerp(new THREE.Color(0x284D7A), solar.dayFactor)
-          .lerp(new THREE.Color(0x1E294A), solar.twilightFactor * 0.65);
+          .lerp(KuntColor(0x284D7A), solar.dayFactor)
+          .lerp(KuntColor(0x1E294A), solar.twilightFactor * 0.65);
         tmpHorizon.setHex(0x14253E)
-          .lerp(new THREE.Color(0x9BC0DB), solar.dayFactor)
-          .lerp(new THREE.Color(0xDF9674), solar.twilightFactor * 0.78);
+          .lerp(KuntColor(0x9BC0DB), solar.dayFactor)
+          .lerp(KuntColor(0xDF9674), solar.twilightFactor * 0.78);
         tmpCloudL.setHex(0x3D5878)
-          .lerp(new THREE.Color(0xFFF6EB), solar.dayFactor)
-          .lerp(new THREE.Color(0xFFCAA4), solar.twilightFactor * 0.8);
+          .lerp(KuntColor(0xFFF6EB), solar.dayFactor)
+          .lerp(KuntColor(0xFFCAA4), solar.twilightFactor * 0.8);
         tmpCloudS.setHex(0x0B1526)
-          .lerp(new THREE.Color(0x5A7390), solar.dayFactor)
-          .lerp(new THREE.Color(0x2D354D), solar.twilightFactor * 0.6);
+          .lerp(KuntColor(0x5A7390), solar.dayFactor)
+          .lerp(KuntColor(0x2D354D), solar.twilightFactor * 0.6);
 
         skyMat.uniforms.uZenithCol.value.copy(tmpZenith);
         skyMat.uniforms.uHorizonCol.value.copy(tmpHorizon);
@@ -800,7 +801,7 @@ window.KuntWorlds = window.KuntWorlds || {};
         sceneFog.density = 0.036;
 
         // Sync directional light & hemisphere fill
-        const sunDir = new THREE.Vector3(solar.sunAz * 0.65, Math.max(0.18, solar.sunElev * 0.7 + 0.25), 0.62).normalize();
+        const sunDir = xmasSunDir.set(solar.sunAz * 0.65, Math.max(0.18, solar.sunElev * 0.7 + 0.25), 0.62).normalize();
         sunLight.position.copy(sunDir).multiplyScalar(10);
         sunLight.color.copy(tmpCloudL);
         sunLight.intensity = 0.75 + solar.dayFactor * 1.65 + solar.twilightFactor * 0.55;
@@ -817,8 +818,8 @@ window.KuntWorlds = window.KuntWorlds || {};
         });
 
         floorMat.uniforms.uTime.value = t;
-        floorMat.uniforms.uSnowLight.value.setHex(0x8AA6C4).lerp(new THREE.Color(0xF0F6FC), solar.dayFactor * 0.85 + solar.twilightFactor * 0.3);
-        floorMat.uniforms.uSnowShadow.value.setHex(0x18273E).lerp(new THREE.Color(0x526D8A), solar.dayFactor * 0.7);
+        floorMat.uniforms.uSnowLight.value.setHex(0x8AA6C4).lerp(KuntColor(0xF0F6FC), solar.dayFactor * 0.85 + solar.twilightFactor * 0.3);
+        floorMat.uniforms.uSnowShadow.value.setHex(0x18273E).lerp(KuntColor(0x526D8A), solar.dayFactor * 0.7);
         floorMat.uniforms.uNight.value = nightBoost;
         floorMat.uniforms.uFogCol.value.copy(sceneFog.color);
 

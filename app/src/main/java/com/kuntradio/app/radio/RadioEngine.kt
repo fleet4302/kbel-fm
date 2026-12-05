@@ -3,21 +3,24 @@ package com.kuntradio.app.radio
 import android.os.SystemClock
 import com.kuntradio.app.data.StationDao
 import com.kuntradio.app.data.StationEntity
+import com.kuntradio.app.spotify.SpotifyEpisode
 import com.kuntradio.app.spotify.SpotifyRemoteController
 import com.kuntradio.app.spotify.SpotifyTrack
 import com.kuntradio.app.spotify.SpotifyWebApi
 import com.kuntradio.app.util.CrashReporter
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 import kotlin.random.Random
 
 enum class RadioMode {
@@ -62,6 +65,16 @@ data class RadioUiState(
         }
 }
 
+/**
+ * Drives the live "podcast + shuffle break" radio.
+ *
+ * Concurrency model (v3.3.1):
+ * - Everything runs on ONE dedicated thread, so engine fields are never touched concurrently.
+ * - At most one "action" runs at a time. Every user action (start, stop, switch, skip, pause)
+ *   cancels the running action AND the monitor loop (which runs its own transitions inline)
+ *   before doing its work, so a Stop can no longer be undone by a fade that was mid-flight.
+ * - Cancelled fades restore the user's volume in their `finally` blocks.
+ */
 class RadioEngine(
     private val webApi: SpotifyWebApi,
     private val remoteController: SpotifyRemoteController,
@@ -69,33 +82,73 @@ class RadioEngine(
     private val stationDao: StationDao,
     private val audioFader: AudioFader
 ) {
+    companion object {
+        /** Treat the episode as finished this close to its end. */
+        private const val EPISODE_END_MARGIN_MS = 2_000L
+        /** Ignore Spotify's "playing" state for this long after we pause (snapshot lag). */
+        private const val PAUSE_SETTLE_MS = 1_500L
+    }
+
+    private val engineDispatcher = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "kunt-radio-engine").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
         audioFader.restoreImmediately()
         fail("Playback error: ${throwable.message ?: throwable.javaClass.simpleName}")
     }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + exceptionHandler)
+    private val scope = CoroutineScope(SupervisorJob() + engineDispatcher + exceptionHandler)
 
     private val _state = MutableStateFlow(RadioUiState())
     val state: StateFlow<RadioUiState> = _state.asStateFlow()
 
+    // ---- Engine-thread-confined state ----
     private var monitorJob: Job? = null
+    private var actionJob: Job? = null
     private var playlistTracks: List<SpotifyTrack> = emptyList()
     private val shuffledQueue: ArrayDeque<SpotifyTrack> = ArrayDeque()
     private var useNativePlaylistFallback: Boolean = false
     private var nativeObservedTrackUri: String = ""
+    private var shuffleStateBeforeFallback: Boolean? = null
     private var currentTrack: SpotifyTrack? = null
     private var modeBeforePause: RadioMode = RadioMode.PODCAST
+    private var pausedAtElapsedMs: Long = 0L
     private var savedPodcastPosMs: Long = 0L
     private var lastPersistedElapsedMs: Long = 0L
     private var currentSongStartedElapsedMs: Long = 0L
-    private var transitioning: Boolean = false
+    /** Set when the current episode reached its end; the next return-to-talk advances episodes. */
+    private var episodeFinished: Boolean = false
+
+    /**
+     * Runs [block] as the single active action: cancels the previous action and the monitor
+     * loop first, then (optionally) restarts the monitor once the action completes.
+     */
+    private fun runAction(restartMonitor: Boolean = true, block: suspend () -> Unit) {
+        scope.launch {
+            val me = coroutineContext[Job]
+            val previousAction = actionJob
+            val previousMonitor = monitorJob
+            actionJob = me
+            monitorJob = null
+            previousMonitor?.cancelAndJoin()
+            previousAction?.cancelAndJoin()
+            try {
+                block()
+            } finally {
+                if (actionJob === me) actionJob = null
+            }
+            if (restartMonitor && coroutineContext.isActive && actionJob == null) {
+                startMonitorLoop()
+            }
+        }
+    }
 
     fun startStation(station: StationEntity) {
         CrashReporter.log("startStation(${station.name}, show=${station.showName}, ep=${station.episodeName}, pl=${station.playlistName})")
-        monitorJob?.cancel()
-        scope.launch {
+        runAction {
             try {
-                transitioning = true
+                restoreShuffleIfNeeded()
+                episodeFinished = false
                 _state.value = RadioUiState(
                     activeStation = station,
                     mode = RadioMode.LOADING,
@@ -112,22 +165,13 @@ class RadioEngine(
                     playlistTracks = fetchedTracks
                     refillShuffleQueue()
                 } else {
+                    CrashReporter.log("Playlist API empty/failed (${tracksRes.exceptionOrNull()?.message}); using native shuffle fallback")
                     useNativePlaylistFallback = true
                     playlistTracks = emptyList()
                     shuffledQueue.clear()
                 }
 
-                val chapters = if (station.useSmartChapters) {
-                    runCatching {
-                        chapterResolver.resolveChapters(
-                            showName = station.showName,
-                            episodeName = station.episodeName,
-                            description = station.episodeDescription,
-                            durationMs = station.episodeDurationMs
-                        )
-                    }.getOrDefault(emptyList())
-                } else emptyList()
-
+                val chapters = resolveChaptersFor(station)
                 val source = chapters.firstOrNull()?.source ?: ChapterSource.TIMER_FALLBACK
                 savedPodcastPosMs = station.lastPodcastPositionMs.coerceAtLeast(0L)
 
@@ -135,7 +179,7 @@ class RadioEngine(
                     .getOrElse { Result.failure(it) }
                 if (connectRes.isFailure) {
                     fail("Could not connect to Spotify app: ${connectRes.exceptionOrNull()?.message}")
-                    return@launch
+                    return@runAction
                 }
 
                 _state.value = _state.value.copy(
@@ -143,14 +187,25 @@ class RadioEngine(
                     chapterSource = source
                 )
 
-                transitioning = false
                 enterPodcastBlock(station, applyRewind = false)
-                startMonitorLoop()
             } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
                 audioFader.restoreImmediately()
                 fail("Couldn't start station: ${t.message ?: t.javaClass.simpleName}")
             }
         }
+    }
+
+    private suspend fun resolveChaptersFor(station: StationEntity): List<ChapterMarker> {
+        if (!station.useSmartChapters) return emptyList()
+        return runCatching {
+            chapterResolver.resolveChapters(
+                showName = station.showName,
+                episodeName = station.episodeName,
+                description = station.episodeDescription,
+                durationMs = station.episodeDurationMs
+            )
+        }.getOrDefault(emptyList())
     }
 
     private suspend fun enterPodcastBlock(
@@ -158,13 +213,13 @@ class RadioEngine(
         applyRewind: Boolean,
         smoothCrossfade: Boolean = false
     ) {
-        transitioning = true
         var savedVol: Int? = null
         try {
             if (smoothCrossfade) {
                 _state.value = _state.value.copy(statusMessage = "Fading back to talk…")
                 savedVol = audioFader.fadeOut(durationMs = 1100L)
             }
+            restoreShuffleIfNeeded()
 
             val rewindMs = if (applyRewind) station.rewindSeconds * 1000L else 0L
             val resumePos = (savedPodcastPosMs - rewindMs).coerceAtLeast(0L)
@@ -212,12 +267,79 @@ class RadioEngine(
             }
         } finally {
             audioFader.restoreImmediately()
-            transitioning = false
         }
     }
 
+    /**
+     * Leaves a music break and returns to talk. If the episode finished before this break,
+     * advances the station to the show's next unplayed episode first (H1 fix: previously the
+     * engine resumed a few seconds before the end and looped break → 5s talk → break forever).
+     */
+    private suspend fun returnToTalk(station: StationEntity) {
+        if (!episodeFinished) {
+            enterPodcastBlock(station, applyRewind = true, smoothCrossfade = true)
+            return
+        }
+
+        _state.value = _state.value.copy(statusMessage = "Episode complete · finding the next one…")
+        val next = findNextEpisode(station)
+        if (next == null) {
+            finishBroadcast(station, "Episode complete · no more unplayed episodes")
+            return
+        }
+
+        val resumeAt = next.resumePoint
+            ?.takeIf { !it.fullyPlayed && it.resumePositionMs < next.durationMs - 30_000L }
+            ?.resumePositionMs ?: 0L
+
+        val advanced = station.copy(
+            episodeId = next.id,
+            episodeUri = next.uri,
+            episodeName = next.safeName,
+            episodeDescription = next.safeDescription,
+            episodeDurationMs = next.durationMs,
+            episodeImageUrl = next.imageUrl ?: station.episodeImageUrl,
+            lastPodcastPositionMs = resumeAt,
+            lastPlayedAtMs = System.currentTimeMillis()
+        )
+        runCatching { stationDao.insert(advanced) }
+            .onFailure { CrashReporter.log("Persisting next episode failed: ${it.message}") }
+        CrashReporter.log("Advanced to next episode: ${advanced.episodeName}")
+
+        episodeFinished = false
+        savedPodcastPosMs = resumeAt
+        val chapters = resolveChaptersFor(advanced)
+        _state.value = _state.value.copy(
+            activeStation = advanced,
+            chapters = chapters,
+            chapterSource = chapters.firstOrNull()?.source ?: ChapterSource.TIMER_FALLBACK
+        )
+        enterPodcastBlock(advanced, applyRewind = false, smoothCrossfade = true)
+    }
+
+    private suspend fun findNextEpisode(station: StationEntity): SpotifyEpisode? {
+        val episodes = webApi.getShowEpisodes(station.showId, maxEpisodes = 200).getOrNull()
+            ?.filter { it.uri.isNotBlank() && !it.isLockedOrSubscriberOnly }
+            .orEmpty()
+        return pickNextEpisode(episodes, station.episodeId)
+    }
+
+    private suspend fun finishBroadcast(station: StationEntity, message: String) {
+        restoreShuffleIfNeeded()
+        remoteController.pause()
+        audioFader.restoreImmediately()
+        stationDao.updateProgress(station.id, savedPodcastPosMs)
+        _state.value = RadioUiState(
+            activeStation = station.copy(lastPodcastPositionMs = savedPodcastPosMs),
+            mode = RadioMode.IDLE,
+            nowPlayingTitle = "Off Air",
+            nowPlayingSubtitle = message,
+            artworkUrl = station.episodeImageUrl ?: station.showImageUrl,
+            statusMessage = message
+        )
+    }
+
     private suspend fun enterMusicBreak(station: StationEntity) {
-        transitioning = true
         var savedVol: Int? = null
         try {
             val minSongs = station.minSongsPerBreak.coerceAtLeast(1)
@@ -246,11 +368,12 @@ class RadioEngine(
             playNextSongInBreak(station)
 
             // Let Spotify lock onto the track, then swell music smoothly back to user's volume
-            delay(280L)
-            audioFader.fadeIn(targetVolume = savedVol, durationMs = 1650L)
+            if (_state.value.mode == RadioMode.MUSIC) {
+                delay(280L)
+                audioFader.fadeIn(targetVolume = savedVol, durationMs = 1650L)
+            }
         } finally {
             audioFader.restoreImmediately()
-            transitioning = false
         }
     }
 
@@ -258,7 +381,7 @@ class RadioEngine(
         val currentIdx = _state.value.songIndexInBreak
         val total = _state.value.totalSongsInBreak
         if (currentIdx >= total) {
-            enterPodcastBlock(station, applyRewind = true, smoothCrossfade = true)
+            returnToTalk(station)
             return
         }
 
@@ -269,6 +392,9 @@ class RadioEngine(
             currentSongStartedElapsedMs = SystemClock.elapsedRealtime()
             nativeObservedTrackUri = ""
             if (nextNumber == 1) {
+                if (shuffleStateBeforeFallback == null) {
+                    shuffleStateBeforeFallback = remoteController.playerSnapshot.value.isShuffling
+                }
                 remoteController.setShuffle(true)
                 val playRes = remoteController.playUri(station.playlistUri)
                 if (playRes.isFailure) {
@@ -301,7 +427,7 @@ class RadioEngine(
         val nextTrack = shuffledQueue.removeFirstOrNull()
         val uri = nextTrack?.uri
         if (nextTrack == null || uri.isNullOrBlank()) {
-            enterPodcastBlock(station, applyRewind = true)
+            returnToTalk(station)
             return
         }
 
@@ -317,7 +443,7 @@ class RadioEngine(
         _state.value = _state.value.copy(
             mode = RadioMode.MUSIC,
             isPaused = false,
-            nowPlayingTitle = nextTrack.name,
+            nowPlayingTitle = nextTrack.safeName,
             nowPlayingSubtitle = nextTrack.artistDisplay,
             artworkUrl = nextTrack.imageUrl ?: station.playlistImageUrl,
             currentPositionMs = 0L,
@@ -328,121 +454,164 @@ class RadioEngine(
         )
     }
 
+    /** Puts the user's own Spotify shuffle setting back after a native-fallback break (L5). */
+    private suspend fun restoreShuffleIfNeeded() {
+        val before = shuffleStateBeforeFallback ?: return
+        shuffleStateBeforeFallback = null
+        if (!before) remoteController.setShuffle(false)
+    }
+
     private fun startMonitorLoop() {
         monitorJob?.cancel()
         monitorJob = scope.launch {
             while (isActive) {
                 delay(500L)
-                if (transitioning) continue
-
-                val st = _state.value
-                val station = st.activeStation ?: continue
-                val snap = remoteController.playerSnapshot.value
-
-                when (st.mode) {
-                    RadioMode.PODCAST -> {
-                        if (snap.trackUri == station.episodeUri) {
-                            val estPos = snap.estimatedPositionMs()
-                            val dur = if (snap.durationMs > 0L) snap.durationMs else station.episodeDurationMs
-                            savedPodcastPosMs = estPos
-
-                            _state.value = st.copy(
-                                currentPositionMs = estPos,
-                                currentDurationMs = dur,
-                                isPaused = snap.isPaused
-                            )
-
-                            val nowElapsed = SystemClock.elapsedRealtime()
-                            if (nowElapsed - lastPersistedElapsedMs >= 5_000L) {
-                                stationDao.updateProgress(station.id, estPos)
-                                lastPersistedElapsedMs = nowElapsed
-                            }
-
-                            val hitSegmentEnd = !snap.isPaused && estPos >= st.segmentTargetEndMs
-                            val hitEpisodeEnd = !snap.isPaused && dur > 0L && estPos >= dur - 2_000L
-                            if (hitSegmentEnd || hitEpisodeEnd) {
-                                enterMusicBreak(station)
-                            }
-                        }
-                    }
-
-                    RadioMode.MUSIC -> {
-                        val elapsedSinceStart = SystemClock.elapsedRealtime() - currentSongStartedElapsedMs
-
-                        if (useNativePlaylistFallback) {
-                            if (snap.trackUri.startsWith("spotify:track:")) {
-                                if (nativeObservedTrackUri.isBlank()) {
-                                    nativeObservedTrackUri = snap.trackUri
-                                }
-                                if (snap.trackUri == nativeObservedTrackUri) {
-                                    val estPos = snap.estimatedPositionMs()
-                                    _state.value = st.copy(
-                                        nowPlayingTitle = snap.trackName.ifBlank { st.nowPlayingTitle },
-                                        nowPlayingSubtitle = snap.artistName.ifBlank { st.nowPlayingSubtitle },
-                                        currentPositionMs = estPos,
-                                        currentDurationMs = snap.durationMs,
-                                        isPaused = snap.isPaused
-                                    )
-                                } else if (elapsedSinceStart > 4_000L) {
-                                    // Spotify advanced to the next shuffled track in the playlist
-                                    val nextIdx = st.songIndexInBreak + 1
-                                    if (nextIdx > st.totalSongsInBreak) {
-                                        transitioning = true
-                                        enterPodcastBlock(station, applyRewind = true, smoothCrossfade = true)
-                                        transitioning = false
-                                    } else {
-                                        nativeObservedTrackUri = snap.trackUri
-                                        currentSongStartedElapsedMs = SystemClock.elapsedRealtime()
-                                        _state.value = st.copy(
-                                            nowPlayingTitle = snap.trackName.ifBlank { station.playlistName },
-                                            nowPlayingSubtitle = snap.artistName.ifBlank { "Shuffled playlist" },
-                                            currentPositionMs = snap.estimatedPositionMs(),
-                                            currentDurationMs = snap.durationMs,
-                                            songIndexInBreak = nextIdx,
-                                            breakReasonLabel = "TRACK $nextIdx OF ${st.totalSongsInBreak} · ${station.playlistName}",
-                                            statusMessage = "Playing track $nextIdx of ${st.totalSongsInBreak}"
-                                        )
-                                    }
-                                }
-                            }
-                            continue
-                        }
-
-                        val track = currentTrack ?: continue
-
-                        if (snap.trackUri == track.uri) {
-                            val estPos = snap.estimatedPositionMs()
-                            val dur = if (snap.durationMs > 0L) snap.durationMs else track.durationMs
-                            _state.value = st.copy(
-                                currentPositionMs = estPos,
-                                currentDurationMs = dur,
-                                isPaused = snap.isPaused
-                            )
-
-                            val nearEnd = dur > 5_000L && estPos >= dur - 1_500L
-                            if (elapsedSinceStart > 4_000L && nearEnd) {
-                                transitioning = true
-                                playNextSongInBreak(station)
-                                transitioning = false
-                            }
-                        } else if (elapsedSinceStart > 4_500L && snap.trackUri.isNotBlank()) {
-                            // Spotify auto-advanced to another track because our song finished
-                            transitioning = true
-                            playNextSongInBreak(station)
-                            transitioning = false
-                        }
-                    }
-
-                    else -> Unit
-                }
+                monitorTick()
             }
         }
     }
 
-    fun togglePlayPause() {
+    private suspend fun monitorTick() {
         val st = _state.value
-        if (st.activeStation == null) return
-        scope.launch {
+        val station = st.activeStation ?: return
+        val snap = remoteController.playerSnapshot.value
+
+        when (st.mode) {
+            RadioMode.PODCAST -> {
+                if (snap.trackUri != station.episodeUri) return
+                val estPos = snap.estimatedPositionMs()
+                val dur = if (snap.durationMs > 0L) snap.durationMs else station.episodeDurationMs
+                savedPodcastPosMs = estPos
+
+                _state.value = st.copy(
+                    currentPositionMs = estPos,
+                    currentDurationMs = dur,
+                    isPaused = snap.isPaused
+                )
+
+                val nowElapsed = SystemClock.elapsedRealtime()
+                if (nowElapsed - lastPersistedElapsedMs >= 5_000L) {
+                    stationDao.updateProgress(station.id, estPos)
+                    lastPersistedElapsedMs = nowElapsed
+                }
+
+                if (snap.isPaused) return
+                val hitEpisodeEnd = dur > 0L && estPos >= dur - EPISODE_END_MARGIN_MS
+                val hitSegmentEnd = estPos >= st.segmentTargetEndMs
+                if (hitEpisodeEnd) {
+                    CrashReporter.log("Episode finished: ${station.episodeName}")
+                    episodeFinished = true
+                    enterMusicBreak(station)
+                } else if (hitSegmentEnd) {
+                    enterMusicBreak(station)
+                }
+            }
+
+            RadioMode.MUSIC -> monitorMusic(st, station, snap)
+
+            RadioMode.PAUSED -> {
+                // M2: resumed from Spotify / headphones / lock screen instead of from KUNT FM
+                if (snap.isPaused) return
+                if (SystemClock.elapsedRealtime() - pausedAtElapsedMs < PAUSE_SETTLE_MS) return
+                val ours = when (modeBeforePause) {
+                    RadioMode.PODCAST -> snap.trackUri == station.episodeUri
+                    RadioMode.MUSIC -> if (useNativePlaylistFallback) {
+                        snap.trackUri.startsWith("spotify:track:")
+                    } else {
+                        snap.trackUri == currentTrack?.uri
+                    }
+                    else -> false
+                }
+                if (ours) {
+                    CrashReporter.log("Detected external resume while PAUSED")
+                    _state.value = st.copy(
+                        mode = modeBeforePause,
+                        isPaused = false,
+                        statusMessage = "Resumed"
+                    )
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    private suspend fun monitorMusic(
+        st: RadioUiState,
+        station: StationEntity,
+        snap: com.kuntradio.app.spotify.RemotePlayerSnapshot
+    ) {
+        val elapsedSinceStart = SystemClock.elapsedRealtime() - currentSongStartedElapsedMs
+
+        if (useNativePlaylistFallback) {
+            if (!snap.trackUri.startsWith("spotify:track:")) return
+            if (nativeObservedTrackUri.isBlank()) {
+                nativeObservedTrackUri = snap.trackUri
+            }
+            if (snap.trackUri == nativeObservedTrackUri) {
+                _state.value = st.copy(
+                    nowPlayingTitle = snap.trackName.ifBlank { st.nowPlayingTitle },
+                    nowPlayingSubtitle = snap.artistName.ifBlank { st.nowPlayingSubtitle },
+                    currentPositionMs = snap.estimatedPositionMs(),
+                    currentDurationMs = snap.durationMs,
+                    isPaused = snap.isPaused
+                )
+            } else if (elapsedSinceStart > 4_000L) {
+                // Spotify advanced to the next shuffled track in the playlist
+                val nextIdx = st.songIndexInBreak + 1
+                if (nextIdx > st.totalSongsInBreak) {
+                    returnToTalk(station)
+                } else {
+                    nativeObservedTrackUri = snap.trackUri
+                    currentSongStartedElapsedMs = SystemClock.elapsedRealtime()
+                    _state.value = st.copy(
+                        nowPlayingTitle = snap.trackName.ifBlank { station.playlistName },
+                        nowPlayingSubtitle = snap.artistName.ifBlank { "Shuffled playlist" },
+                        currentPositionMs = snap.estimatedPositionMs(),
+                        currentDurationMs = snap.durationMs,
+                        songIndexInBreak = nextIdx,
+                        breakReasonLabel = "TRACK $nextIdx OF ${st.totalSongsInBreak} · ${station.playlistName}",
+                        statusMessage = "Playing track $nextIdx of ${st.totalSongsInBreak}"
+                    )
+                }
+            }
+            return
+        }
+
+        val track = currentTrack ?: return
+
+        if (snap.trackUri == track.uri) {
+            val estPos = snap.estimatedPositionMs()
+            val dur = if (snap.durationMs > 0L) snap.durationMs else track.durationMs
+            _state.value = st.copy(
+                currentPositionMs = estPos,
+                currentDurationMs = dur,
+                isPaused = snap.isPaused
+            )
+
+            val nearEnd = dur > 5_000L && estPos >= dur - 1_500L
+            if (elapsedSinceStart > 4_000L && nearEnd && !snap.isPaused) {
+                playNextSongInBreak(station)
+            }
+        } else if (elapsedSinceStart > 4_500L && snap.trackUri.isNotBlank()) {
+            // Spotify auto-advanced to another track because our song finished
+            playNextSongInBreak(station)
+        }
+    }
+
+    /** Modes in which a user transport action makes sense (and may cancel a running transition). */
+    private fun acceptsTransportAction(): Boolean {
+        val st = _state.value
+        return st.activeStation != null &&
+            (st.mode == RadioMode.PODCAST || st.mode == RadioMode.MUSIC || st.mode == RadioMode.PAUSED)
+    }
+
+    fun togglePlayPause() {
+        // Don't cancel a station that is still LOADING (or idle/error) for a no-op
+        if (!acceptsTransportAction()) return
+        runAction {
+            val st = _state.value
+            if (st.activeStation == null) return@runAction
             if (st.mode == RadioMode.PAUSED || st.isPaused) {
                 val res = remoteController.resume()
                 if (res.isSuccess) {
@@ -455,10 +624,11 @@ class RadioEngine(
             } else if (st.isOnAir) {
                 modeBeforePause = st.mode
                 if (st.mode == RadioMode.PODCAST) {
-                    st.activeStation.let { stationDao.updateProgress(it.id, savedPodcastPosMs) }
+                    stationDao.updateProgress(st.activeStation.id, savedPodcastPosMs)
                 }
                 val res = remoteController.pause()
                 if (res.isSuccess) {
+                    pausedAtElapsedMs = SystemClock.elapsedRealtime()
                     _state.value = _state.value.copy(
                         mode = RadioMode.PAUSED,
                         isPaused = true,
@@ -470,23 +640,21 @@ class RadioEngine(
     }
 
     fun switchNow() {
-        val st = _state.value
-        val station = st.activeStation ?: return
-        if (transitioning) return
-        scope.launch {
+        if (!acceptsTransportAction()) return
+        runAction {
+            val st = _state.value
+            val station = st.activeStation ?: return@runAction
             when (st.mode) {
                 RadioMode.PODCAST -> {
                     savedPodcastPosMs = st.currentPositionMs
                     enterMusicBreak(station)
                 }
-                RadioMode.MUSIC -> {
-                    enterPodcastBlock(station, applyRewind = true, smoothCrossfade = true)
-                }
+                RadioMode.MUSIC -> returnToTalk(station)
                 RadioMode.PAUSED -> {
                     if (modeBeforePause == RadioMode.PODCAST) {
                         enterMusicBreak(station)
                     } else {
-                        enterPodcastBlock(station, applyRewind = true, smoothCrossfade = true)
+                        returnToTalk(station)
                     }
                 }
                 else -> Unit
@@ -495,25 +663,25 @@ class RadioEngine(
     }
 
     fun skipSong() {
-        val st = _state.value
-        val station = st.activeStation ?: return
-        if (st.mode != RadioMode.MUSIC || transitioning) return
-        scope.launch {
-            transitioning = true
+        if (_state.value.mode != RadioMode.MUSIC) return
+        runAction {
+            val st = _state.value
+            val station = st.activeStation ?: return@runAction
+            if (st.mode != RadioMode.MUSIC) return@runAction
             playNextSongInBreak(station)
-            transitioning = false
         }
     }
 
     fun stopBroadcast() {
-        monitorJob?.cancel()
-        audioFader.restoreImmediately()
-        val station = _state.value.activeStation
-        scope.launch {
+        runAction(restartMonitor = false) {
+            audioFader.restoreImmediately()
+            val station = _state.value.activeStation
             if (station != null && savedPodcastPosMs > 0L) {
                 stationDao.updateProgress(station.id, savedPodcastPosMs)
             }
+            restoreShuffleIfNeeded()
             remoteController.pause()
+            episodeFinished = false
             _state.value = RadioUiState(
                 activeStation = station?.copy(lastPodcastPositionMs = savedPodcastPosMs),
                 mode = RadioMode.IDLE,
@@ -561,11 +729,28 @@ class RadioEngine(
 
     private fun fail(message: String) {
         CrashReporter.log("ERROR: $message")
-        transitioning = false
         _state.value = _state.value.copy(
             mode = RadioMode.ERROR,
             isPaused = true,
             statusMessage = message
         )
     }
+}
+
+/**
+ * Picks the episode to play after [currentEpisodeId] from a newest-first list: the next-newer
+ * episode if it isn't fully played, otherwise the newest unplayed episode that isn't the
+ * current one. Null when nothing unplayed is left.
+ */
+internal fun pickNextEpisode(newestFirst: List<SpotifyEpisode>, currentEpisodeId: String): SpotifyEpisode? {
+    if (newestFirst.isEmpty()) return null
+    val unplayed: (SpotifyEpisode) -> Boolean = { ep ->
+        ep.id != currentEpisodeId && ep.resumePoint?.fullyPlayed != true
+    }
+    val idx = newestFirst.indexOfFirst { it.id == currentEpisodeId }
+    if (idx > 0) {
+        val newer = newestFirst[idx - 1]
+        if (unplayed(newer)) return newer
+    }
+    return newestFirst.firstOrNull(unplayed)
 }

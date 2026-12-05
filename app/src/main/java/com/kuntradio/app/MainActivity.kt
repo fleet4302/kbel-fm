@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -127,6 +128,11 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
     var showConnectOverlay by rememberSaveable { mutableStateOf(false) }
     var dialSignal by rememberSaveable { mutableIntStateOf(0) }
     var showStartupIntro by rememberSaveable { mutableStateOf(true) }
+    // If the Activity is recreated after the intro played, don't replay the 3D crest (L10)
+    val skipWebIntro = remember { !showStartupIntro }
+
+    // M3: Back closes Settings instead of the whole app
+    BackHandler(enabled = showConnectOverlay) { showConnectOverlay = false }
 
     LaunchedEffect(showStartupIntro) {
         if (showStartupIntro) {
@@ -152,7 +158,8 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
             theme = selectedTheme,
             acceleratedCycle = acceleratedCycle,
             dialStepSignal = dialSignal,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            skipIntro = skipWebIntro
         )
 
         // Main UI fades in cleanly as the 3D crest flies into the top-left corner

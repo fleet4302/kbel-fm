@@ -8,7 +8,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
-import java.io.StringReader
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.net.URLEncoder
 import kotlin.math.abs
 
@@ -123,15 +124,27 @@ class ChapterResolver(
             parsed.results.firstOrNull { !it.feedUrl.isNullOrBlank() }?.feedUrl
         } ?: return emptyList()
 
-        val rssXml = httpClient.newCall(Request.Builder().url(feedUrl).get().build()).execute().use { resp ->
+        // L6: stream-parse the feed instead of loading it all into a String (some feeds are
+        // 10+ MB). Feeds are newest-first, so we usually find the episode early and stop.
+        httpClient.newCall(Request.Builder().url(feedUrl).get().build()).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            resp.body?.string().orEmpty()
+            val stream = resp.body?.byteStream() ?: return emptyList()
+            return try {
+                parseFeedForEpisode(CappedInputStream(stream, MAX_FEED_BYTES), episodeName, durationMs)
+            } catch (_: Exception) {
+                emptyList() // malformed feed or size cap reached before a match
+            }
         }
-        if (rssXml.isBlank()) return emptyList()
+    }
 
+    private fun parseFeedForEpisode(
+        input: InputStream,
+        episodeName: String,
+        durationMs: Long
+    ): List<ChapterMarker> {
         val targetNorm = normalize(episodeName)
         val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }
-        val parser = factory.newPullParser().apply { setInput(StringReader(rssXml)) }
+        val parser = factory.newPullParser().apply { setInput(input, null) }
 
         var inItem = false
         var currentTitle = ""
@@ -246,4 +259,25 @@ class ChapterResolver(
 
     private fun normalize(s: String): String =
         s.lowercase().replace(Regex("[^a-z0-9]"), "")
+
+    private companion object {
+        const val MAX_FEED_BYTES = 6L * 1024 * 1024
+    }
+
+    /** Ends the stream (as EOF-with-error) once [limit] bytes have been read. */
+    private class CappedInputStream(input: InputStream, private val limit: Long) : FilterInputStream(input) {
+        private var count = 0L
+        override fun read(): Int {
+            if (count >= limit) throw java.io.IOException("Feed exceeds size cap")
+            val b = super.read()
+            if (b >= 0) count++
+            return b
+        }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (count >= limit) throw java.io.IOException("Feed exceeds size cap")
+            val n = super.read(b, off, minOf(len.toLong(), limit - count).toInt())
+            if (n > 0) count += n
+            return n
+        }
+    }
 }

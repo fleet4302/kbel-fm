@@ -3,6 +3,7 @@ package com.kuntradio.app.ui.components
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -21,7 +22,9 @@ fun Ps3WaveBackground(
     theme: String = "forest",
     acceleratedCycle: Boolean = false,
     dialStepSignal: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** True when the Activity was recreated after the intro already played (L10). */
+    skipIntro: Boolean = false
 ) {
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
     val pageLoaded = remember { mutableStateOf(false) }
@@ -48,6 +51,12 @@ fun Ps3WaveBackground(
                 setOnTouchListener { _, _ -> false }
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
+                    // L2: this WebView only ever shows the bundled background page
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        val url = request?.url?.toString().orEmpty()
+                        return !url.startsWith("file:///android_asset/")
+                    }
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         pageLoaded.value = true
                         view?.evaluateJavascript(
@@ -60,15 +69,20 @@ fun Ps3WaveBackground(
                     javaScriptEnabled = true
                     domStorageEnabled = true
                     allowFileAccess = true
+                    // L2: scripts load via <script src>; no file:// XHR/fetch is used (assets are
+                    // embedded as base64), so cross-file and universal access stay off.
                     @Suppress("DEPRECATION")
-                    allowFileAccessFromFileURLs = true
+                    allowFileAccessFromFileURLs = false
                     @Suppress("DEPRECATION")
-                    allowUniversalAccessFromFileURLs = true
+                    allowUniversalAccessFromFileURLs = false
                     cacheMode = WebSettings.LOAD_NO_CACHE
                     useWideViewPort = true
                     loadWithOverviewMode = true
                 }
-                loadUrl("file:///android_asset/xmb_bg.html")
+                loadUrl(
+                    if (skipIntro) "file:///android_asset/xmb_bg.html?skipIntro=1"
+                    else "file:///android_asset/xmb_bg.html"
+                )
                 webViewRef.value = this
             }
         },

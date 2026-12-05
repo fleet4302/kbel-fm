@@ -1,4 +1,19 @@
 // Shared Physically-Motivated Sky, Volumetric Clouds, Weather & Wildlife Engine for KUNT FM v3.0
+
+// Cached read-only colour constants for per-frame world updates (v3.3.1). Returns the same
+// THREE.Color for the same hex every call, so worlds stop allocating ~10-25 Colors per frame.
+// Only ever use the result as a source (lerp/copy argument) - never mutate it.
+window.KuntColor = (function () {
+  const cache = new Map();
+  return function (hex) {
+    let c = cache.get(hex);
+    if (!c) {
+      c = new THREE.Color(hex);
+      cache.set(hex, c);
+    }
+    return c;
+  };
+})();
 window.KuntEngine = (function () {
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function smoothstep(e0, e1, x) {

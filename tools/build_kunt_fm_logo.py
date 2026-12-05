@@ -5,9 +5,9 @@ import os
 # Reset scene cleanly
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
-# Output path inside Android assets
+# Output path (source asset only; the app embeds it as base64 in assets/kunt_fm_logo_data.js)
 output_glb = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "app", "src", "main", "assets", "kunt_fm_logo.glb")
+    os.path.join(os.path.dirname(__file__), "kunt_fm_logo.glb")
 )
 os.makedirs(os.path.dirname(output_glb), exist_ok=True)
 

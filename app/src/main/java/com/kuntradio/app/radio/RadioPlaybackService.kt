@@ -21,6 +21,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class RadioPlaybackService : Service() {
@@ -94,16 +96,48 @@ class RadioPlaybackService : Service() {
                 stopSelf()
             }
         }
-        return START_STICKY
+        // Process death loses the engine's in-memory state, so a sticky restart would only
+        // produce an empty foreground service. Let the user re-tune instead.
+        return START_NOT_STICKY
     }
+
+    /** Only the fields the notification shows; position ticks (every 500 ms) are excluded (M6). */
+    private data class NotificationKey(
+        val mode: RadioMode,
+        val isPaused: Boolean,
+        val title: String,
+        val subtitle: String,
+        val breakLabel: String,
+        val frequency: String?
+    )
 
     private fun observeEngineState() {
         stateJob?.cancel()
         stateJob = serviceScope.launch {
-            app.radioEngine.state.collectLatest { uiState ->
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(NOTIFICATION_ID, buildNotification(uiState))
-            }
+            var sawActive = false
+            app.radioEngine.state
+                .map { s ->
+                    s to NotificationKey(
+                        mode = s.mode,
+                        isPaused = s.isPaused,
+                        title = s.nowPlayingTitle,
+                        subtitle = s.nowPlayingSubtitle,
+                        breakLabel = s.breakReasonLabel,
+                        frequency = s.activeStation?.frequencyLabel
+                    )
+                }
+                .distinctUntilChanged { a, b -> a.second == b.second }
+                .collectLatest { (uiState, _) ->
+                    if (uiState.mode != RadioMode.IDLE) sawActive = true
+                    if (sawActive && uiState.mode == RadioMode.IDLE) {
+                        // Broadcast ended on its own (e.g. no more episodes): leave foreground
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                        return@collectLatest
+                    }
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    nm.notify(NOTIFICATION_ID, buildNotification(uiState))
+                }
         }
     }
 

@@ -217,7 +217,7 @@ window.KuntWorlds = window.KuntWorlds || {};
 
         // Smoldering volcanic ash sky underlit from below by crimson caldera fire
         skyMat.uniforms.uZenithCol.value.setHex(0x070204);
-        skyMat.uniforms.uHorizonCol.value.setHex(0x3E0C06).lerp(new THREE.Color(0x5E1608), energy * 0.5);
+        skyMat.uniforms.uHorizonCol.value.setHex(0x3E0C06).lerp(KuntColor(0x5E1608), energy * 0.5);
         skyMat.uniforms.uCloudLight.value.setHex(0x6E1B0B);
         skyMat.uniforms.uCloudShadow.value.setHex(0x0E0405);
         skyMat.uniforms.uCloudCover.value = 0.72;

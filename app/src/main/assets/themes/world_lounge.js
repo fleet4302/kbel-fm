@@ -508,15 +508,15 @@ window.KuntWorlds = window.KuntWorlds || {};
       update({ dt, simTime, solar, energy, rain, skyMat, sceneFog, weather, birds }) {
         // Sky visible through the tall mid-century evening window!
         tmpZenith.setHex(0x091124)
-          .lerp(new THREE.Color(0x2F5885), solar.dayFactor)
-          .lerp(new THREE.Color(0x261B38), solar.twilightFactor * 0.65);
+          .lerp(KuntColor(0x2F5885), solar.dayFactor)
+          .lerp(KuntColor(0x261B38), solar.twilightFactor * 0.65);
         tmpHorizon.setHex(0x1E2A42)
-          .lerp(new THREE.Color(0xE2A56B), solar.twilightFactor * 0.85)
-          .lerp(new THREE.Color(0xA4C2D8), solar.dayFactor * 0.75);
+          .lerp(KuntColor(0xE2A56B), solar.twilightFactor * 0.85)
+          .lerp(KuntColor(0xA4C2D8), solar.dayFactor * 0.75);
 
         skyMat.uniforms.uZenithCol.value.copy(tmpZenith);
         skyMat.uniforms.uHorizonCol.value.copy(tmpHorizon);
-        skyMat.uniforms.uCloudLight.value.setHex(0xFFD9A6).lerp(new THREE.Color(0x4C607E), solar.nightFactor * 0.75);
+        skyMat.uniforms.uCloudLight.value.setHex(0xFFD9A6).lerp(KuntColor(0x4C607E), solar.nightFactor * 0.75);
         skyMat.uniforms.uCloudShadow.value.setHex(0x1B2230);
         skyMat.uniforms.uCloudCover.value = 0.45;
         skyMat.uniforms.uRain.value = rain * 0.5;

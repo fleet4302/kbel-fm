@@ -2,15 +2,21 @@ package com.kuntradio.app.spotify
 
 import android.content.Context
 import android.os.SystemClock
+import com.kuntradio.app.util.CrashReporter
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
+import com.spotify.protocol.client.CallResult
+import com.spotify.protocol.types.Empty
 import com.spotify.protocol.types.PlayerState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 sealed interface RemoteConnectionState {
@@ -28,6 +34,7 @@ data class RemotePlayerSnapshot(
     val playbackPositionMs: Long = 0L,
     val isPaused: Boolean = true,
     val isPodcast: Boolean = false,
+    val isShuffling: Boolean = false,
     val updatedAtElapsedMs: Long = 0L
 ) {
     fun estimatedPositionMs(): Long {
@@ -41,7 +48,16 @@ class SpotifyRemoteController(
     private val context: Context,
     private val authManager: SpotifyAuthManager
 ) {
+    companion object {
+        private const val CONNECT_TIMEOUT_MS = 10_000L
+        private const val COMMAND_TIMEOUT_MS = 5_000L
+    }
+
+    @Volatile
     private var appRemote: SpotifyAppRemote? = null
+
+    /** Serialises connection attempts so concurrent callers share one App Remote connection. */
+    private val connectMutex = Mutex()
 
     private val _connectionState = MutableStateFlow<RemoteConnectionState>(RemoteConnectionState.Disconnected)
     val connectionState: StateFlow<RemoteConnectionState> = _connectionState.asStateFlow()
@@ -51,46 +67,61 @@ class SpotifyRemoteController(
 
     fun isConnected(): Boolean = appRemote?.isConnected == true
 
-    suspend fun ensureConnected(): Result<SpotifyAppRemote> {
+    suspend fun ensureConnected(): Result<SpotifyAppRemote> = connectMutex.withLock {
         val existing = appRemote
         if (existing != null && existing.isConnected) {
             _connectionState.value = RemoteConnectionState.Connected
-            return Result.success(existing)
+            return@withLock Result.success(existing)
         }
 
         val clientId = authManager.getClientId()
         if (clientId.isBlank()) {
             val err = "Spotify Client ID is not configured."
             _connectionState.value = RemoteConnectionState.Error(err)
-            return Result.failure(IllegalStateException(err))
+            return@withLock Result.failure(IllegalStateException(err))
         }
 
         _connectionState.value = RemoteConnectionState.Connecting
 
-        return suspendCancellableCoroutine { cont ->
-            val params = ConnectionParams.Builder(clientId)
-                .setRedirectUri(SpotifyAuthManager.REDIRECT_URI)
-                .showAuthView(true)
-                .build()
+        val result = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Result<SpotifyAppRemote>> { cont ->
+                val params = ConnectionParams.Builder(clientId)
+                    .setRedirectUri(SpotifyAuthManager.REDIRECT_URI)
+                    .showAuthView(true)
+                    .build()
 
-            SpotifyAppRemote.connect(
-                context.applicationContext,
-                params,
-                object : Connector.ConnectionListener {
-                    override fun onConnected(remote: SpotifyAppRemote) {
-                        appRemote = remote
-                        _connectionState.value = RemoteConnectionState.Connected
-                        subscribeToPlayerState(remote)
-                        if (cont.isActive) cont.resume(Result.success(remote))
-                    }
+                SpotifyAppRemote.connect(
+                    context.applicationContext,
+                    params,
+                    object : Connector.ConnectionListener {
+                        override fun onConnected(remote: SpotifyAppRemote) {
+                            if (cont.isActive) {
+                                appRemote = remote
+                                _connectionState.value = RemoteConnectionState.Connected
+                                subscribeToPlayerState(remote)
+                                cont.resume(Result.success(remote))
+                            } else {
+                                // Caller timed out; don't leak a stray connection
+                                SpotifyAppRemote.disconnect(remote)
+                            }
+                        }
 
-                    override fun onFailure(throwable: Throwable) {
-                        val msg = throwable.message ?: "Could not connect to Spotify app."
-                        _connectionState.value = RemoteConnectionState.Error(msg)
-                        if (cont.isActive) cont.resume(Result.failure(throwable))
+                        override fun onFailure(throwable: Throwable) {
+                            appRemote = null
+                            val msg = throwable.message ?: "Could not connect to Spotify app."
+                            _connectionState.value = RemoteConnectionState.Error(msg)
+                            if (cont.isActive) cont.resume(Result.failure(throwable))
+                        }
                     }
-                }
-            )
+                )
+            }
+        }
+
+        result ?: run {
+            val msg = "Spotify app didn't respond (timed out). Is Spotify installed and signed in?"
+            CrashReporter.log("ensureConnected timeout")
+            _connectionState.value = RemoteConnectionState.Error(msg)
+            Result.failure(IllegalStateException(msg))
         }
     }
 
@@ -105,19 +136,38 @@ class SpotifyRemoteController(
                 playbackPositionMs = state.playbackPosition,
                 isPaused = state.isPaused,
                 isPodcast = track?.isPodcast == true || track?.uri?.startsWith("spotify:episode:") == true,
+                isShuffling = state.playbackOptions?.isShuffling == true,
                 updatedAtElapsedMs = SystemClock.elapsedRealtime()
             )
         }
     }
 
-    suspend fun playUri(uri: String): Result<Unit> {
+    /**
+     * Runs one App Remote command with a timeout. A command that never answers (Spotify killed,
+     * updating, wedged) used to suspend forever and freeze the radio engine; now it fails after
+     * [COMMAND_TIMEOUT_MS] and drops the connection so the next call reconnects cleanly.
+     */
+    private suspend fun command(
+        name: String,
+        call: (SpotifyAppRemote) -> CallResult<Empty>
+    ): Result<Unit> {
         val remote = ensureConnected().getOrElse { return Result.failure(it) }
-        return suspendCancellableCoroutine { cont ->
-            remote.playerApi.play(uri)
-                .setResultCallback { if (cont.isActive) cont.resume(Result.success(Unit)) }
-                .setErrorCallback { err -> if (cont.isActive) cont.resume(Result.failure(err)) }
+        val res = withTimeoutOrNull(COMMAND_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Result<Unit>> { cont ->
+                call(remote)
+                    .setResultCallback { if (cont.isActive) cont.resume(Result.success(Unit)) }
+                    .setErrorCallback { err -> if (cont.isActive) cont.resume(Result.failure(err)) }
+            }
         }
+        if (res == null) {
+            CrashReporter.log("Spotify command '$name' timed out; dropping connection")
+            dropConnection()
+            return Result.failure(IllegalStateException("Spotify didn't respond to $name."))
+        }
+        return res
     }
+
+    suspend fun playUri(uri: String): Result<Unit> = command("play") { it.playerApi.play(uri) }
 
     suspend fun playUriAtPosition(uri: String, positionMs: Long): Result<Unit> {
         val playResult = playUri(uri)
@@ -143,54 +193,23 @@ class SpotifyRemoteController(
         return Result.failure(lastError ?: IllegalStateException("Seek failed"))
     }
 
-    suspend fun seekTo(positionMs: Long): Result<Unit> {
-        val remote = ensureConnected().getOrElse { return Result.failure(it) }
-        return suspendCancellableCoroutine { cont ->
-            remote.playerApi.seekTo(positionMs.coerceAtLeast(0L))
-                .setResultCallback { if (cont.isActive) cont.resume(Result.success(Unit)) }
-                .setErrorCallback { err -> if (cont.isActive) cont.resume(Result.failure(err)) }
-        }
-    }
+    suspend fun seekTo(positionMs: Long): Result<Unit> =
+        command("seek") { it.playerApi.seekTo(positionMs.coerceAtLeast(0L)) }
 
-    suspend fun pause(): Result<Unit> {
-        val remote = ensureConnected().getOrElse { return Result.failure(it) }
-        return suspendCancellableCoroutine { cont ->
-            remote.playerApi.pause()
-                .setResultCallback { if (cont.isActive) cont.resume(Result.success(Unit)) }
-                .setErrorCallback { err -> if (cont.isActive) cont.resume(Result.failure(err)) }
-        }
-    }
+    suspend fun pause(): Result<Unit> = command("pause") { it.playerApi.pause() }
 
-    suspend fun resume(): Result<Unit> {
-        val remote = ensureConnected().getOrElse { return Result.failure(it) }
-        return suspendCancellableCoroutine { cont ->
-            remote.playerApi.resume()
-                .setResultCallback { if (cont.isActive) cont.resume(Result.success(Unit)) }
-                .setErrorCallback { err -> if (cont.isActive) cont.resume(Result.failure(err)) }
-        }
-    }
+    suspend fun resume(): Result<Unit> = command("resume") { it.playerApi.resume() }
 
-    suspend fun setShuffle(enabled: Boolean): Result<Unit> {
-        val remote = ensureConnected().getOrElse { return Result.failure(it) }
-        return suspendCancellableCoroutine { cont ->
-            remote.playerApi.setShuffle(enabled)
-                .setResultCallback { if (cont.isActive) cont.resume(Result.success(Unit)) }
-                .setErrorCallback { err -> if (cont.isActive) cont.resume(Result.failure(err)) }
-        }
-    }
+    suspend fun setShuffle(enabled: Boolean): Result<Unit> =
+        command("shuffle") { it.playerApi.setShuffle(enabled) }
 
-    suspend fun skipNext(): Result<Unit> {
-        val remote = ensureConnected().getOrElse { return Result.failure(it) }
-        return suspendCancellableCoroutine { cont ->
-            remote.playerApi.skipNext()
-                .setResultCallback { if (cont.isActive) cont.resume(Result.success(Unit)) }
-                .setErrorCallback { err -> if (cont.isActive) cont.resume(Result.failure(err)) }
-        }
-    }
+    suspend fun skipNext(): Result<Unit> = command("skip") { it.playerApi.skipNext() }
 
-    fun disconnect() {
-        appRemote?.let { SpotifyAppRemote.disconnect(it) }
+    private fun dropConnection() {
+        appRemote?.let { runCatching { SpotifyAppRemote.disconnect(it) } }
         appRemote = null
         _connectionState.value = RemoteConnectionState.Disconnected
     }
+
+    fun disconnect() = dropConnection()
 }

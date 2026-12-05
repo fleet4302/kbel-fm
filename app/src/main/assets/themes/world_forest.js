@@ -413,17 +413,17 @@ window.KuntWorlds = window.KuntWorlds || {};
         sunLight.position.copy(sunDirVec).multiplyScalar(12.0);
 
         // Physically coherent PNW day / golden twilight / moonlit night colors
-        const zDay = new THREE.Color(0x1E4B75);
-        const zTw = new THREE.Color(0x1E263B);
-        const zNight = new THREE.Color(0x050B11);
-        const hDay = new THREE.Color(0x96C2C4);
-        const hTw = new THREE.Color(0xE88F45);
-        const hNight = new THREE.Color(0x11201C);
+        const zDay = KuntColor(0x1E4B75);
+        const zTw = KuntColor(0x1E263B);
+        const zNight = KuntColor(0x050B11);
+        const hDay = KuntColor(0x96C2C4);
+        const hTw = KuntColor(0xE88F45);
+        const hNight = KuntColor(0x11201C);
 
         skyMat.uniforms.uZenithCol.value.copy(zNight).lerp(zDay, solar.dayFactor).lerp(zTw, solar.twilightFactor * 0.65);
         skyMat.uniforms.uHorizonCol.value.copy(hNight).lerp(hDay, solar.dayFactor).lerp(hTw, solar.twilightFactor * 0.88);
-        skyMat.uniforms.uCloudLight.value.setHex(0xFFF6E6).lerp(new THREE.Color(0xFFB366), solar.twilightFactor).lerp(new THREE.Color(0x4F6D7C), solar.nightFactor * 0.82);
-        skyMat.uniforms.uCloudShadow.value.setHex(0x324844).lerp(new THREE.Color(0x0B1312), solar.nightFactor * 0.85);
+        skyMat.uniforms.uCloudLight.value.setHex(0xFFF6E6).lerp(KuntColor(0xFFB366), solar.twilightFactor).lerp(KuntColor(0x4F6D7C), solar.nightFactor * 0.82);
+        skyMat.uniforms.uCloudShadow.value.setHex(0x324844).lerp(KuntColor(0x0B1312), solar.nightFactor * 0.85);
         skyMat.uniforms.uCloudCover.value = 0.44 + energy * 0.26;
         skyMat.uniforms.uRain.value = rain;
         skyMat.uniforms.uShowAurora.value = 0.0;
@@ -463,7 +463,7 @@ window.KuntWorlds = window.KuntWorlds || {};
         floorMat.uniforms.uMossCol.value.setRGB(0.08 * mossLit, 0.18 * mossLit, 0.10 * mossLit);
 
         // Update curling valley mist banks
-        mistMat.color.copy(skyMat.uniforms.uHorizonCol.value).lerp(new THREE.Color(0xFFFFFF), 0.35);
+        mistMat.color.copy(skyMat.uniforms.uHorizonCol.value).lerp(KuntColor(0xFFFFFF), 0.35);
         mistMat.opacity = 0.14 + rain * 0.16 + solar.twilightFactor * 0.08;
         for (let i = 0; i < mistPlanes.length; i++) {
           const mp = mistPlanes[i];
