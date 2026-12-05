@@ -458,22 +458,24 @@
       ivoryNode.rotation.y = (1.0 - kEase) * Math.PI * 0.85;
     }
 
-    // Phase 3 (2.25 -> 2.95s): Fly smoothly from center into Top-Left corner
-    const flyRaw = Math.min(1.0, Math.max(0.0, (introTime - 2.25) / 0.70));
-    const flyEase = flyRaw * flyRaw * (3.0 - 2.0 * flyRaw);
+    // Phase 3 (2.25 -> 2.75s): Smoothly scale & dissolve away after startup intro finishes
+    const exitRaw = Math.min(1.0, Math.max(0.0, (introTime - 2.25) / 0.50));
+    const exitEase = exitRaw * exitRaw * (3.0 - 2.0 * exitRaw);
 
-    const curX = THREE.MathUtils.lerp(0.0, homeX, flyEase);
-    const curY = THREE.MathUtils.lerp(0.42, homeY, flyEase);
-    const curScale = THREE.MathUtils.lerp(0.86, 0.23, flyEase);
-
-    emblemPivot.position.set(
-      curX,
-      curY + Math.sin(simTime * 0.9) * (0.015 * flyEase + 0.03 * (1.0 - flyEase)),
-      0.65
-    );
-    emblemPivot.scale.setScalar(curScale);
-    emblemPivot.rotation.y = simTime * 0.65 + camDriftX * 1.25;
-    emblemPivot.rotation.x = Math.cos(simTime * 0.45) * 0.12;
+    if (exitRaw >= 1.0) {
+      emblemPivot.visible = false;
+    } else {
+      emblemPivot.visible = true;
+      const curScale = THREE.MathUtils.lerp(0.86, 0.01, exitEase);
+      emblemPivot.position.set(
+        0.0,
+        0.42 + exitEase * 0.65 + Math.sin(simTime * 0.9) * 0.03 * (1.0 - exitEase),
+        0.65 - exitEase * 2.5
+      );
+      emblemPivot.scale.setScalar(curScale);
+      emblemPivot.rotation.y = simTime * 0.65 + exitEase * 1.4;
+      emblemPivot.rotation.x = Math.cos(simTime * 0.45) * 0.12;
+    }
 
     for (let i = 0; i < treeCount; i++) {
       const t = trees[i];
