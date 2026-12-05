@@ -141,23 +141,31 @@ window.KuntWorlds = window.KuntWorlds || {};
     const marbleMat = new THREE.MeshLambertMaterial({ color: 0xDDD4C8 });
     const goldMat = new THREE.MeshLambertMaterial({ color: 0xD8A84E });
 
-    const leftCol1 = buildClassicalColumn(marbleMat, goldMat, 3.6);
-    leftCol1.position.set(-2.95, -2.05, -7.8);
-    const leftCol2 = buildClassicalColumn(marbleMat, goldMat, 3.6);
-    leftCol2.position.set(-3.45, -2.05, -12.2);
+    const leftCol1 = buildClassicalColumn(marbleMat, goldMat, 4.15);
+    leftCol1.position.set(-2.95, -2.65, -7.8);
+    const leftCol2 = buildClassicalColumn(marbleMat, goldMat, 4.15);
+    leftCol2.position.set(-3.45, -2.65, -12.2);
 
-    const rightCol1 = buildClassicalColumn(marbleMat, goldMat, 3.6);
-    rightCol1.position.set(2.95, -2.05, -7.8);
-    const rightCol2 = buildClassicalColumn(marbleMat, goldMat, 3.6);
-    rightCol2.position.set(3.45, -2.05, -12.2);
+    const rightCol1 = buildClassicalColumn(marbleMat, goldMat, 4.15);
+    rightCol1.position.set(2.95, -2.65, -7.8);
+    const rightCol2 = buildClassicalColumn(marbleMat, goldMat, 4.15);
+    rightCol2.position.set(3.45, -2.65, -12.2);
 
     // Entablature architrave beams connecting the flanking colonnades
     const beamL = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.28, 5.4), marbleMat);
-    beamL.position.set(-3.20, 2.15, -10.0);
+    beamL.position.set(-3.20, 2.08, -10.0);
     beamL.rotation.y = 0.11;
     const beamR = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.28, 5.4), marbleMat);
-    beamR.position.set(3.20, 2.15, -10.0);
+    beamR.position.set(3.20, 2.08, -10.0);
     beamR.rotation.y = -0.11;
+
+    // Soft cumulus cloud puffs hugging the colonnade bases so marble rises organically out of the mist
+    [[-2.9, -1.9, -7.2], [2.9, -1.9, -7.2], [-3.3, -1.8, -11.5], [3.3, -1.8, -11.5]].forEach(([cx, cy, cz]) => {
+      const basePuff = new THREE.Sprite(puffMat);
+      basePuff.position.set(cx, cy, cz);
+      basePuff.scale.set(4.4, 2.1, 1);
+      group.add(basePuff);
+    });
 
     // Distant celestial marble arch rising softly above the horizon clouds
     const archGroup = new THREE.Group();

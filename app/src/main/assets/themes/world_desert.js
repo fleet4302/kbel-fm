@@ -214,6 +214,24 @@ window.KuntWorlds = window.KuntWorlds || {};
     const cactusMat = new THREE.MeshLambertMaterial({ color: 0x101E0F });
     const scrubMat = new THREE.MeshLambertMaterial({ color: 0x221B11 });
 
+    function smoothstepJS(e0, e1, x) {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    }
+    // Exact mirror of the floor vertex shader's dune height so cacti & sagebrush NEVER clip or float!
+    function getRoadCenter(wz) {
+      return Math.sin((wz + 20.0) * 0.06) * 0.55;
+    }
+    function getDuneY(wx, wz, scroll) {
+      const pz = wz + 20.0;
+      const zScroll = pz - scroll;
+      const roadCenter = Math.sin(pz * 0.06) * 0.55;
+      const distRoad = Math.abs(wx - roadCenter);
+      const offRoad = smoothstepJS(1.35, 3.4, distRoad);
+      const dunes = (Math.sin(wx * 0.34 + zScroll * 0.14) * 0.35 + Math.cos(zScroll * 0.19 - wx * 0.22) * 0.25) * offRoad;
+      return -1.95 + dunes;
+    }
+
     const roadsideItems = [];
     const armTemplates = [
       [{ side: -1, yFrac: 0.45, len: 0.55, reach: 0.28 }, { side: 1, yFrac: 0.58, len: 0.48, reach: 0.26 }],
@@ -222,21 +240,24 @@ window.KuntWorlds = window.KuntWorlds || {};
     ];
     for (let i = 0; i < 16; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      const x = side * (2.05 + (i * 0.67) % 3.2);
+      const offsetFromRoad = side * (2.35 + ((i * 0.83) % 3.4));
       const z = -2.0 - i * 2.15;
+      const x = getRoadCenter(z) + offsetFromRoad;
       const h = 1.15 + (i % 4) * 0.28;
       const cactus = buildSaguaro(cactusMat, h, armTemplates[i % armTemplates.length]);
-      cactus.position.set(x, -1.96, z);
+      cactus.position.set(x, getDuneY(x, z, 0) - 0.06, z);
       cactus.rotation.y = i * 1.1;
       group.add(cactus);
-      roadsideItems.push({ obj: cactus, baseX: x });
+      roadsideItems.push({ obj: cactus, offsetFromRoad, yBias: -0.06 });
 
-      // Small desert sagebrush clump near cactus base
+      // Small desert sagebrush clump seated cleanly on the exact same sand dune contour
+      const bushOff = offsetFromRoad + side * 0.55;
+      const bx = getRoadCenter(z + 0.4) + bushOff;
       const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22 + (i % 3) * 0.06, 0), scrubMat);
       bush.scale.set(1.3, 0.72, 1.1);
-      bush.position.set(x - side * 0.48, -1.88, z + 0.4);
+      bush.position.set(bx, getDuneY(bx, z + 0.4, 0) + 0.05, z + 0.4);
       group.add(bush);
-      roadsideItems.push({ obj: bush, baseX: x - side * 0.48 });
+      roadsideItems.push({ obj: bush, offsetFromRoad: bushOff, yBias: 0.05 });
     }
 
     const tmpZenith = new THREE.Color();
@@ -294,11 +315,15 @@ window.KuntWorlds = window.KuntWorlds || {};
         mesaMat.uniforms.uSkyFill.value.copy(tmpZenith).lerp(tmpHorizon, 0.45);
         mesaMat.uniforms.uFogCol.value.copy(sceneFog.color);
 
-        // Cruise smoothly down the desert highway
+        // Cruise smoothly down the desert highway, seating every cactus & bush on exact dune elevation!
         for (let i = 0; i < roadsideItems.length; i++) {
           const item = roadsideItems[i];
           item.obj.position.z += dt * speed;
           if (item.obj.position.z > 4.2) item.obj.position.z -= 34.4;
+          const wz = item.obj.position.z;
+          const wx = getRoadCenter(wz) + item.offsetFromRoad;
+          item.obj.position.x = wx;
+          item.obj.position.y = getDuneY(wx, wz, scrollDist) + item.yBias;
         }
 
         // Warm drifting golden desert dust motes

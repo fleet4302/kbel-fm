@@ -419,8 +419,36 @@ window.KuntWorlds = window.KuntWorlds || {};
     snowSpill.position.set(0, 0.04, 1.75);
     cabin.add(snowSpill);
 
+    // Festive twinkling Christmas light bulbs draped along the front gable roofline eaves!
+    const eaveLightPos = [];
+    const eaveCols = [0xFFD566, 0xFF3E3E, 0x3EE882, 0x70D4FF];
+    const eaveBulbs = [];
+    for (let i = 0; i <= 10; i++) {
+      const frac = i / 10; // 0 = left eave, 0.5 = roof peak, 1 = right eave
+      const lx = (frac - 0.5) * 2.90;
+      const ly = 2.52 - Math.abs(frac - 0.5) * 1.98;
+      const bulbMat = new THREE.MeshBasicMaterial({ color: eaveCols[i % eaveCols.length] });
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), bulbMat);
+      bulb.position.set(lx, ly, 1.56);
+      cabin.add(bulb);
+      const bGlow = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowTex,
+          color: eaveCols[i % eaveCols.length],
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      bGlow.position.set(lx, ly, 1.60);
+      bGlow.scale.set(0.36, 0.36, 1);
+      cabin.add(bGlow);
+      eaveBulbs.push({ sp: bGlow, phase: i * 0.85 });
+    }
+
     cabin.scale.setScalar(scale);
-    return { cabin, winMat, porchHalo, snowSpill, chimneyTop: new THREE.Vector3(0.65 * scale, 3.35 * scale, -0.45 * scale) };
+    return { cabin, winMat, porchHalo, snowSpill, eaveBulbs, chimneyTop: new THREE.Vector3(0.65 * scale, 3.35 * scale, -0.45 * scale) };
   }
 
   window.KuntWorlds.christmas = function (scene) {
@@ -614,7 +642,7 @@ window.KuntWorlds = window.KuntWorlds || {};
 
     const trunkGeo = new THREE.CylinderGeometry(0.05, 0.145, 2.38, 7);
     trunkGeo.translate(0, 1.19, 0); // Root pivot at y = 0!
-    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x3A271B });
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x140E09 });
 
     const treeData = [
       // Hero foreground framing spruces (keep center lane open for podcast card!)
@@ -638,32 +666,40 @@ window.KuntWorlds = window.KuntWorlds || {};
     const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
     group.add(trunks, crowns);
 
-    // 6. Twinkling Fairy Lights spiraled around the Hero Village Christmas Tree (treeData[1]) + Golden Star Topper
+    // 6. Bright Twinkling Fairy Lights spiraled around Hero Village Tree (treeData[1]) & Foreground Spruce (treeData[0])
     const heroTree = treeData[1];
-    const fairyCount = 54;
+    const leftTree = treeData[0];
+    const fairyTrees = [heroTree, leftTree];
+    const bulbsPerTree = 64;
+    const fairyCount = fairyTrees.length * bulbsPerTree;
     const fairyPos = new Float32Array(fairyCount * 3);
     const fairyCol = new Float32Array(fairyCount * 3);
     const fairyPhase = new Float32Array(fairyCount);
     const bulbPalette = [
-      new THREE.Color(0xFFD266), // warm gold
-      new THREE.Color(0xFF4747), // festive ruby
-      new THREE.Color(0x4EE88A), // emerald
+      new THREE.Color(0xFFD966), // warm gold
+      new THREE.Color(0xFF3E3E), // festive ruby
+      new THREE.Color(0x3EE882), // emerald
+      new THREE.Color(0x78D8FF), // winter ice blue
       new THREE.Color(0xFFF3C4)  // warm white
     ];
-    for (let i = 0; i < fairyCount; i++) {
-      const frac = i / (fairyCount - 1);
-      const angle = frac * Math.PI * 10.5;
-      const yLocal = (0.42 + frac * 1.92) * heroTree.s;
-      const radius = (0.90 * (1.0 - frac * 0.86)) * heroTree.s;
-      fairyPos[i * 3] = heroTree.x + Math.cos(angle) * radius;
-      fairyPos[i * 3 + 1] = -2.06 + yLocal;
-      fairyPos[i * 3 + 2] = heroTree.z + Math.sin(angle) * radius;
-      const col = bulbPalette[i % bulbPalette.length];
-      fairyCol[i * 3] = col.r;
-      fairyCol[i * 3 + 1] = col.g;
-      fairyCol[i * 3 + 2] = col.b;
-      fairyPhase[i] = i * 0.73;
-    }
+    let fIdx = 0;
+    fairyTrees.forEach((ft, ftNum) => {
+      for (let i = 0; i < bulbsPerTree; i++) {
+        const frac = i / (bulbsPerTree - 1);
+        const angle = frac * Math.PI * 11.5 + ftNum * 1.4;
+        const yLocal = (0.38 + frac * 1.98) * ft.s;
+        const radius = (0.94 * (1.0 - frac * 0.85)) * ft.s;
+        fairyPos[fIdx * 3] = ft.x + Math.cos(angle) * radius;
+        fairyPos[fIdx * 3 + 1] = -2.06 + yLocal;
+        fairyPos[fIdx * 3 + 2] = ft.z + Math.sin(angle) * radius;
+        const col = bulbPalette[fIdx % bulbPalette.length];
+        fairyCol[fIdx * 3] = col.r;
+        fairyCol[fIdx * 3 + 1] = col.g;
+        fairyCol[fIdx * 3 + 2] = col.b;
+        fairyPhase[fIdx] = fIdx * 0.67;
+        fIdx++;
+      }
+    });
     const fairyGeo = new THREE.BufferGeometry();
     fairyGeo.setAttribute("position", new THREE.BufferAttribute(fairyPos, 3));
     fairyGeo.setAttribute("aColor", new THREE.BufferAttribute(fairyCol, 3));
@@ -682,10 +718,10 @@ window.KuntWorlds = window.KuntWorlds || {};
         varying float vTwinkle;
         void main() {
           vColor = aColor;
-          vTwinkle = 0.52 + 0.48 * sin(uTime * 3.1 + aPhase);
+          vTwinkle = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * 3.8 + aPhase), 1.6);
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp((58.0 / -mv.z) * (0.75 + 0.35 * vTwinkle), 5.0, 20.0);
+          gl_PointSize = clamp((92.0 / -mv.z) * (0.72 + 0.42 * vTwinkle), 7.0, 28.0);
         }
       `,
       fragmentShader: `
@@ -695,11 +731,11 @@ window.KuntWorlds = window.KuntWorlds || {};
         varying float vTwinkle;
         void main() {
           float d = length(gl_PointCoord - vec2(0.5));
-          float core = smoothstep(0.24, 0.04, d);
-          float halo = smoothstep(0.5, 0.1, d) * 0.55;
+          float core = smoothstep(0.26, 0.04, d);
+          float halo = smoothstep(0.5, 0.08, d) * 0.68;
           float a = (core + halo) * vTwinkle * uGlow;
           if (a < 0.02) discard;
-          gl_FragColor = vec4(mix(vColor, vec3(1.0, 0.97, 0.9), core * 0.55), a);
+          gl_FragColor = vec4(mix(vColor, vec3(1.0, 0.98, 0.92), core * 0.65), a);
         }
       `,
       transparent: true,
@@ -786,11 +822,17 @@ window.KuntWorlds = window.KuntWorlds || {};
         floorMat.uniforms.uNight.value = nightBoost;
         floorMat.uniforms.uFogCol.value.copy(sceneFog.color);
 
-        // Cozy window & lantern glow intensifies at twilight/night
+        // Cozy window, roofline Christmas lights & lantern glow intensifies at twilight/night
         cabins.forEach((c, idx) => {
           const flicker = 0.93 + 0.07 * Math.sin(t * 4.2 + idx * 1.9);
           c.porchHalo.material.opacity = (0.35 + 0.48 * nightBoost) * flicker;
           c.snowSpill.material.opacity = (0.18 + 0.34 * nightBoost) * flicker;
+          c.eaveBulbs.forEach((eb) => {
+            const tw = 0.38 + 0.62 * Math.pow(0.5 + 0.5 * Math.sin(t * 4.0 + eb.phase + idx), 1.5);
+            eb.sp.material.opacity = (0.55 + 0.45 * nightBoost) * tw;
+            const bs = 0.28 + tw * 0.20;
+            eb.sp.scale.set(bs, bs, 1);
+          });
         });
         lanternHalos.forEach((h, idx) => {
           h.material.opacity = (0.42 + 0.48 * nightBoost) * (0.94 + 0.06 * Math.sin(t * 3.8 + idx));

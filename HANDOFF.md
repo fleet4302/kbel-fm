@@ -5,7 +5,7 @@
 
 - **Target Device:** Google Pixel 10 Pro XL (high-DPI OLED, flagship GPU; portrait aspect ~`412×915`)
 - **GitHub Repo:** `https://github.com/fleet4302/kunt-fm` (logged in via `gh` as `fleet4302`, public repo for 1-tap in-app GitHub Releases auto-updater!)
-- **Latest Published Release:** `v3.2.0` (`versionCode = 19`)
+- **Latest Published Release:** `v3.3.0` (`versionCode = 20`)
 - **Spotify Client ID (pre-filled in `SpotifyAuthManager.kt`):** `1e7c9f14ab5c488782183a1ac7e1ec78`
 - **Spotify Redirect URI:** `kuntradio://callback`
 - **APK Debug Keystore SHA-1:** `7A:B2:1E:26:29:C1:8B:7D:53:9C:A7:0B:EF:F1:4C:14:FC:3F:9C:61`

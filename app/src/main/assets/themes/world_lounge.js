@@ -345,9 +345,26 @@ window.KuntWorlds = window.KuntWorlds || {};
     floor.position.set(0, -2.18, -0.5);
     group.add(floor);
 
+    // Procedural woven mid-century terracotta rug texture
+    const rugCanvas = document.createElement("canvas");
+    rugCanvas.width = 256;
+    rugCanvas.height = 256;
+    const rCtx = rugCanvas.getContext("2d");
+    rCtx.fillStyle = "#5B2616";
+    rCtx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 4) {
+      rCtx.fillStyle = y % 8 === 0 ? "rgba(255,198,136,0.08)" : "rgba(18,7,4,0.16)";
+      rCtx.fillRect(0, y, 256, 2);
+    }
+    rCtx.strokeStyle = "rgba(232, 168, 92, 0.26)";
+    rCtx.lineWidth = 6;
+    rCtx.strokeRect(14, 14, 228, 228);
+    const rugTex = new THREE.CanvasTexture(rugCanvas);
+    rugTex.encoding = THREE.sRGBEncoding;
+
     const rug = new THREE.Mesh(
       new THREE.PlaneGeometry(4.4, 2.7),
-      new THREE.MeshLambertMaterial({ color: 0x2F140C })
+      new THREE.MeshLambertMaterial({ map: rugTex, color: 0x62301E })
     );
     rug.rotation.x = -Math.PI * 0.5;
     rug.position.set(0, -2.165, -1.55);
