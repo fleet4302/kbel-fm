@@ -22,6 +22,7 @@
 </head>
 <body>
 <script src="three.min.js"></script>
+<script src="GLTFLoader.js"></script>
 <script>
 (function () {
   function getViewport() {
@@ -294,6 +295,38 @@
   const fireflies = new THREE.Points(moteGeo, moteMat);
   scene.add(fireflies);
 
+  // 5. Headless Blender 3D KUNT FM Emblem (Theme-Agnostic Brushed Gold & Smoked Chrome)
+  const hemiLight = new THREE.HemisphereLight(0xFFF6E5, 0x16201A, 1.35);
+  scene.add(hemiLight);
+
+  const keyLight = new THREE.DirectionalLight(0xFFE8C2, 2.2);
+  keyLight.position.set(2.5, 4.0, 5.0);
+  scene.add(keyLight);
+
+  const rimLight = new THREE.PointLight(0xE8A438, 2.6, 12.0);
+  rimLight.position.set(-2.2, 2.2, 2.8);
+  scene.add(rimLight);
+
+  const emblemPivot = new THREE.Group();
+  emblemPivot.position.set(0, 1.88, 0.35);
+  scene.add(emblemPivot);
+
+  if (typeof THREE.GLTFLoader === "function") {
+    const loader = new THREE.GLTFLoader();
+    loader.load(
+      "kunt_fm_logo.glb",
+      function (gltf) {
+        const model = gltf.scene;
+        model.scale.setScalar(0.68);
+        emblemPivot.add(model);
+      },
+      undefined,
+      function () {
+        // Fallback silently if GLB fails to load
+      }
+    );
+  }
+
   window.setVisualTheme = function (themeId) {
     const showTrees = themeId === "forest";
     lowerPines.visible = showTrees;
@@ -369,6 +402,12 @@
     groundMat.uniforms.uTime.value = glideTime;
     moteMat.uniforms.uTime.value = simTime;
     moteMat.uniforms.uEnergy.value = curEnergy;
+
+    // Gentle 3D Blender emblem breathing, theme-matched rim lighting & swipe inertia
+    rimLight.color.copy(curHaze);
+    emblemPivot.rotation.y = Math.sin(simTime * 0.55) * 0.38 + camDriftX * 1.15;
+    emblemPivot.rotation.x = Math.cos(simTime * 0.42) * 0.10;
+    emblemPivot.position.y = 1.88 + Math.sin(simTime * 0.85) * 0.045;
 
     for (let i = 0; i < treeCount; i++) {
       const t = trees[i];

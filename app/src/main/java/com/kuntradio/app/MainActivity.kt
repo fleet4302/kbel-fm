@@ -11,6 +11,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -159,12 +166,18 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
             onOpenConnect = { showConnectOverlay = true }
         )
 
-        // Translucent Signal & Spotify Connect Overlay
-        if (showConnectOverlay) {
+        // Smooth Spatial Settings Overlay (open 240ms ease-out, close 150ms faster per ui-taste)
+        AnimatedVisibility(
+            visible = showConnectOverlay,
+            enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 18 },
+            exit = fadeOut(tween(150)) +
+                slideOutVertically(tween(150)) { it / 20 }
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xEE080B12))
+                    .background(Color(0xF50A0D0B))
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
@@ -178,7 +191,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     IconButton(onClick = { showConnectOverlay = false }) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close Signal Settings",
+                            contentDescription = "Close Settings",
                             tint = Color.White
                         )
                     }

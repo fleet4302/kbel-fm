@@ -1,9 +1,17 @@
 package com.kuntradio.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,21 +21,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Logout
-import androidx.compose.material.icons.rounded.SettingsInputAntenna
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,19 +52,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kuntradio.app.spotify.AuthState
 import com.kuntradio.app.spotify.RemoteConnectionState
 import com.kuntradio.app.spotify.SpotifyAuthManager
+import com.kuntradio.app.ui.theme.PlusJakartaSans
 import com.kuntradio.app.ui.theme.RadioTokens
 import com.kuntradio.app.update.UpdateUiState
 import com.kuntradio.app.util.CrashReporter
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.ui.platform.LocalContext
+
+// Calm 3-step dark surface ladder with concentric radii (16dp outer, 10dp inner)
+private val GroupBg = Color(0xFF131715)
+private val InnerBg = Color(0xFF1B211D)
+private val GroupBorder = Color(0x18F5F2EB)
+private val DividerLine = Color(0x12F5F2EB)
+private val InkPrimary = Color(0xFFF5F2EB)
+private val InkMuted = Color(0xFF9AA59D)
+private val AccentGold = Color(0xFFE8A838)
+private val AccentGreen = Color(0xFF4ADE80)
+private val DangerRed = Color(0xFFEF4444)
 
 @Composable
 fun ConnectScreen(
@@ -71,393 +100,500 @@ fun ConnectScreen(
 ) {
     var clientIdInput by remember(authState.clientId) { mutableStateOf(authState.clientId) }
     var repoInput by remember(updateState.githubRepo) { mutableStateOf(updateState.githubRepo) }
+    var showRepoConfig by remember { mutableStateOf(false) }
+    var showDashboardValues by remember { mutableStateOf(false) }
+
     val clipboard = LocalClipboardManager.current
+    val localCtx = LocalContext.current
+    var crashText by remember { mutableStateOf(CrashReporter.readCrashReport(localCtx)) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        Column {
+        // Clean Screen Title (Mixo/iOS/Spotify restraint: one clear sentence-case title)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "SIGNAL & SPOTIFY",
-                style = MaterialTheme.typography.headlineSmall,
-                color = RadioTokens.CreamInk,
-                fontWeight = FontWeight.Black
+                text = "Settings",
+                fontFamily = PlusJakartaSans,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
+                color = InkPrimary
             )
             Text(
-                text = "CONNECT YOUR PREMIUM ACCOUNT",
-                style = MaterialTheme.typography.labelSmall,
-                color = RadioTokens.ParchmentMuted
+                text = "KUNT FM · v${updateState.currentVersion}",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = InkMuted
             )
         }
 
-        // Connection Status Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(RadioTokens.PanelWalnut)
-                .border(1.dp, RadioTokens.HairlineBrass, RoundedCornerShape(14.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        // 1. UPDATES (Top-most block as requested)
+        SettingsGroup(title = "Updates") {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = if (authState.isLoggedIn) Icons.Rounded.CheckCircle else Icons.Rounded.SettingsInputAntenna,
-                    contentDescription = null,
-                    tint = if (authState.isLoggedIn) RadioTokens.PhosphorMint else RadioTokens.NixieAmber,
-                    modifier = Modifier.size(24.dp)
-                )
-                Column {
-                    Text(
-                        text = if (authState.isLoggedIn) {
-                            "Signed in as ${authState.displayName ?: "Spotify User"}"
-                        } else {
-                            "Not connected to Spotify"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = RadioTokens.CreamInk
-                    )
-                    val remoteText = when (remoteState) {
-                        is RemoteConnectionState.Connected -> "Spotify App Remote: LOCKED"
-                        is RemoteConnectionState.Connecting -> "Spotify App Remote: CONNECTING…"
-                        is RemoteConnectionState.Error -> "App Remote: ${remoteState.message}"
-                        RemoteConnectionState.Disconnected -> "Spotify App Remote: STANDBY"
-                    }
-                    Text(
-                        text = remoteText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (remoteState is RemoteConnectionState.Connected) {
-                            RadioTokens.PhosphorMint
-                        } else {
-                            RadioTokens.ParchmentMuted
-                        }
-                    )
-                }
-            }
-
-            if (authState.isLoggedIn) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = onReconnectRemote,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("TEST REMOTE", style = MaterialTheme.typography.labelMedium)
-                    }
-                    OutlinedButton(
-                        onClick = onLogout,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("SIGN OUT", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-
-        // Client ID Input & Sign-in
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(RadioTokens.DeckCharcoal)
-                .border(1.dp, RadioTokens.HairlineBrass, RoundedCornerShape(14.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "SPOTIFY DEVELOPER CLIENT ID",
-                style = MaterialTheme.typography.labelMedium,
-                color = RadioTokens.NixieAmber
-            )
-            OutlinedTextField(
-                value = clientIdInput,
-                onValueChange = {
-                    clientIdInput = it
-                    onSaveClientId(it)
-                },
-                label = { Text("Paste Client ID from Spotify Dashboard") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (!authState.error.isNullOrBlank()) {
-                Text(
-                    text = authState.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = RadioTokens.OnAirCrimson
-                )
-            }
-
-            Button(
-                onClick = {
-                    onSaveClientId(clientIdInput)
-                    onStartLogin()
-                },
-                enabled = clientIdInput.isNotBlank(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RadioTokens.PhosphorMint,
-                    contentColor = RadioTokens.ChassisObsidian
-                )
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = if (authState.isLoggedIn) "RE-AUTHORIZE SPOTIFY" else "CONNECT SPOTIFY ACCOUNT",
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-        }
-
-        // Dashboard Copy Helper
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(RadioTokens.DeckCharcoal)
-                .border(1.dp, RadioTokens.HairlineBrass, RoundedCornerShape(14.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "SPOTIFY DASHBOARD VALUES",
-                style = MaterialTheme.typography.labelMedium,
-                color = RadioTokens.ParchmentMuted
-            )
-            Text(
-                text = "Paste these into developer.spotify.com/dashboard -> Your App -> Settings (check Web API + Android):",
-                style = MaterialTheme.typography.bodyMedium,
-                color = RadioTokens.ParchmentMuted
-            )
-
-            CopyableValueRow(
-                label = "REDIRECT URI",
-                value = SpotifyAuthManager.REDIRECT_URI,
-                onCopy = {
-                    clipboard.setText(AnnotatedString(SpotifyAuthManager.REDIRECT_URI))
-                    onCopied("Redirect URI copied")
-                }
-            )
-            CopyableValueRow(
-                label = "ANDROID PACKAGE NAME",
-                value = "com.kuntradio.app",
-                onCopy = {
-                    clipboard.setText(AnnotatedString("com.kuntradio.app"))
-                    onCopied("Package name copied")
-                }
-            )
-            CopyableValueRow(
-                label = "SHA-1 FINGERPRINT",
-                value = sha1Fingerprint,
-                onCopy = {
-                    clipboard.setText(AnnotatedString(sha1Fingerprint))
-                    onCopied("SHA-1 copied")
-                }
-            )
-        }
-
-        // Theme Switcher Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(RadioTokens.DeckCharcoal)
-                .border(1.dp, RadioTokens.HairlineBrass, RoundedCornerShape(14.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "AMBIENT THEME",
-                style = MaterialTheme.typography.labelMedium,
-                color = RadioTokens.NixieAmber
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val themes = listOf(
-                    "forest" to "PNW Forest",
-                    "studio" to "70s Studio",
-                    "midnight" to "Midnight"
-                )
-                themes.forEach { (id, label) ->
-                    val active = selectedTheme == id
-                    OutlinedButton(
-                        onClick = { onSelectTheme(id) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (active) RadioTokens.NixieAmber.copy(alpha = 0.2f) else RadioTokens.ChassisObsidian,
-                            contentColor = if (active) RadioTokens.TubeAmberBright else RadioTokens.CreamInk
-                        )
-                    ) {
-                        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
-                }
-            }
-        }
-
-        // GitHub 1-Tap Auto-Updater Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(RadioTokens.DeckCharcoal)
-                .border(1.dp, RadioTokens.HairlineBrass, RoundedCornerShape(14.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "APP UPDATES (GITHUB)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = RadioTokens.PhosphorMint
-                )
-                Text(
-                    text = "v${updateState.currentVersion}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = RadioTokens.ParchmentMuted
-                )
-            }
-
-            OutlinedTextField(
-                value = repoInput,
-                onValueChange = {
-                    repoInput = it
-                    onSaveGithubRepo(it)
-                },
-                label = { Text("GitHub Repo (owner/repo)") },
-                placeholder = { Text("username/kunt-fm") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (!updateState.statusText.isNullOrBlank()) {
-                Text(
-                    text = updateState.statusText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (updateState.hasUpdate) RadioTokens.PhosphorMint else RadioTokens.ParchmentMuted
-                )
-            }
-
-            if (updateState.isDownloading) {
-                LinearProgressIndicator(
-                    progress = { updateState.downloadProgress },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = RadioTokens.PhosphorMint
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        onSaveGithubRepo(repoInput)
-                        onCheckForUpdate()
-                    },
-                    enabled = !updateState.isChecking && !updateState.isDownloading,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (updateState.hasUpdate) AccentGreen.copy(alpha = 0.16f) else InnerBg),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(if (updateState.isChecking) "Checking…" else "Check for Update")
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = if (updateState.hasUpdate) AccentGreen else InkPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (updateState.hasUpdate) "Update ${updateState.latestVersion} available" else "App version v${updateState.currentVersion}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        color = InkPrimary
+                    )
+                    Text(
+                        text = updateState.statusText ?: updateState.githubRepo.ifBlank { "GitHub Releases" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.sp,
+                        color = if (updateState.hasUpdate) AccentGreen else InkMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 if (updateState.hasUpdate) {
                     Button(
                         onClick = onInstallUpdate,
                         enabled = !updateState.isDownloading,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = RadioTokens.PhosphorMint,
-                            contentColor = RadioTokens.ChassisObsidian
+                            containerColor = AccentGreen,
+                            contentColor = Color(0xFF07120B)
                         )
                     ) {
-                        Text("Install ${updateState.latestVersion}")
+                        Text(
+                            text = if (updateState.isDownloading) "Installing…" else "Install",
+                            fontFamily = PlusJakartaSans,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            onSaveGithubRepo(repoInput)
+                            onCheckForUpdate()
+                        },
+                        enabled = !updateState.isChecking && !updateState.isDownloading,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = if (updateState.isChecking) "Checking…" else "Check",
+                            fontFamily = PlusJakartaSans,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = InkPrimary
+                        )
+                    }
+                }
+            }
+
+            if (updateState.isDownloading) {
+                LinearProgressIndicator(
+                    progress = { updateState.downloadProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 12.dp)
+                        .height(4.dp)
+                        .clip(CircleShape),
+                    color = AccentGreen,
+                    trackColor = InnerBg
+                )
+            }
+
+            HorizontalDivider(color = DividerLine)
+
+            // Quiet collapsible repo config row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showRepoConfig = !showRepoConfig }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Release source",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkMuted
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = repoInput.ifBlank { "Not set" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 13.sp,
+                        color = InkPrimary.copy(alpha = 0.85f)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (showRepoConfig) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = InkMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showRepoConfig,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                OutlinedTextField(
+                    value = repoInput,
+                    onValueChange = {
+                        repoInput = it
+                        onSaveGithubRepo(it)
+                    },
+                    label = { Text("GitHub repo (owner/repo)") },
+                    singleLine = true,
+                    colors = settingsTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 14.dp)
+                )
+            }
+        }
+
+        // 2. SPOTIFY ACCOUNT (First Spotify box)
+        SettingsGroup(title = "Spotify account") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (authState.isLoggedIn) AccentGreen else AccentGold)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (authState.isLoggedIn) {
+                            authState.displayName ?: "Connected account"
+                        } else {
+                            "Not connected"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = InkPrimary
+                    )
+                    val remoteText = when (remoteState) {
+                        is RemoteConnectionState.Connected -> "Spotify App Remote locked"
+                        is RemoteConnectionState.Connecting -> "Connecting to Spotify app…"
+                        is RemoteConnectionState.Error -> remoteState.message
+                        RemoteConnectionState.Disconnected -> "App Remote on standby"
+                    }
+                    Text(
+                        text = remoteText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.sp,
+                        color = if (remoteState is RemoteConnectionState.Connected) AccentGreen else InkMuted
+                    )
+                }
+            }
+
+            if (authState.isLoggedIn) {
+                HorizontalDivider(color = DividerLine)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onReconnectRemote,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Link, contentDescription = null, tint = InkPrimary, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Test remote", fontSize = 13.sp, color = InkPrimary)
+                    }
+                    OutlinedButton(
+                        onClick = onLogout,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = DangerRed, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Sign out", fontSize = 13.sp, color = DangerRed)
                     }
                 }
             }
         }
 
-        // Crash Reports & Diagnostics Card
-        val localCtx = LocalContext.current
-        var crashText by remember { mutableStateOf(CrashReporter.readCrashReport(localCtx)) }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(RadioTokens.DeckCharcoal)
-                .border(
-                    1.dp,
-                    if (!crashText.isNullOrBlank()) RadioTokens.OnAirCrimson.copy(alpha = 0.65f) else RadioTokens.HairlineBrass,
-                    RoundedCornerShape(14.dp)
-                )
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = if (!crashText.isNullOrBlank()) "CRASH REPORT CAPTURED" else "CRASH & DIAGNOSTIC LOGS",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (!crashText.isNullOrBlank()) RadioTokens.OnAirCrimson else RadioTokens.ParchmentMuted
-            )
-            Text(
-                text = if (!crashText.isNullOrBlank()) {
-                    crashText!!.lines().take(6).joinToString("\n")
-                } else {
-                    "No crashes recorded. Tap Copy Report anytime to send live radio logs."
-                },
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyMedium,
-                color = RadioTokens.ParchmentMuted
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        // 3. SPOTIFY DEVELOPER SETUP (Second Spotify box)
+        SettingsGroup(title = "Spotify developer") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                OutlinedTextField(
+                    value = clientIdInput,
+                    onValueChange = {
+                        clientIdInput = it
+                        onSaveClientId(it)
+                    },
+                    label = { Text("Client ID") },
+                    singleLine = true,
+                    colors = settingsTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (!authState.error.isNullOrBlank()) {
+                    Text(
+                        text = authState.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DangerRed
+                    )
+                }
+
                 Button(
                     onClick = {
-                        val bundle = CrashReporter.buildDiagnosticBundle(localCtx)
-                        clipboard.setText(AnnotatedString(bundle))
-                        onCopied("Crash & diagnostic report copied")
+                        onSaveClientId(clientIdInput)
+                        onStartLogin()
                     },
-                    modifier = Modifier.weight(1f),
+                    enabled = clientIdInput.isNotBlank(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = RadioTokens.NixieAmber,
-                        contentColor = RadioTokens.ChassisObsidian
+                        containerColor = AccentGreen,
+                        contentColor = Color(0xFF07120B)
                     )
                 ) {
-                    Text("Copy Report")
+                    Text(
+                        text = if (authState.isLoggedIn) "Re-authorize Spotify" else "Connect Spotify",
+                        fontFamily = PlusJakartaSans,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
                 }
-                if (!crashText.isNullOrBlank()) {
+            }
+
+            HorizontalDivider(color = DividerLine)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showDashboardValues = !showDashboardValues }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Dashboard credentials (Redirect URI & SHA-1)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 13.sp,
+                    color = InkMuted
+                )
+                Icon(
+                    imageVector = if (showDashboardValues) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = InkMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showDashboardValues,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                    HorizontalDivider(color = DividerLine)
+                    CopyableSettingRow("Redirect URI", SpotifyAuthManager.REDIRECT_URI) {
+                        clipboard.setText(AnnotatedString(SpotifyAuthManager.REDIRECT_URI))
+                        onCopied("Redirect URI copied")
+                    }
+                    HorizontalDivider(color = DividerLine, modifier = Modifier.padding(horizontal = 16.dp))
+                    CopyableSettingRow("Package name", "com.kuntradio.app") {
+                        clipboard.setText(AnnotatedString("com.kuntradio.app"))
+                        onCopied("Package name copied")
+                    }
+                    HorizontalDivider(color = DividerLine, modifier = Modifier.padding(horizontal = 16.dp))
+                    CopyableSettingRow("SHA-1 fingerprint", sha1Fingerprint) {
+                        clipboard.setText(AnnotatedString(sha1Fingerprint))
+                        onCopied("SHA-1 copied")
+                    }
+                }
+            }
+        }
+
+        // 4. THEMES (Third block — visual theme cards built to scale!)
+        SettingsGroup(title = "Themes") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val themes = listOf(
+                    ThemeSwatch("forest", "PNW Forest", listOf(Color(0xFF0A1610), Color(0xFF1F3828), Color(0xFFC98D46))),
+                    ThemeSwatch("studio", "70s Studio", listOf(Color(0xFF150E09), Color(0xFF332014), Color(0xFFE08B36))),
+                    ThemeSwatch("midnight", "Midnight", listOf(Color(0xFF070A10), Color(0xFF161E2E), Color(0xFF64748B)))
+                )
+                themes.forEach { item ->
+                    val isSelected = selectedTheme == item.id
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(InnerBg)
+                            .border(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) AccentGold else GroupBorder,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onSelectTheme(item.id) }
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Brush.verticalGradient(item.colors)),
+                            contentAlignment = Alignment.TopEnd
+                        ) {
+                            if (isSelected) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(5.dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(AccentGold),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = Color(0xFF090D0A),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = item.label,
+                            fontFamily = PlusJakartaSans,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) InkPrimary else InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. CRASH & DIAGNOSTICS (Bottom block as requested)
+        SettingsGroup(title = "Diagnostics") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BugReport,
+                        contentDescription = null,
+                        tint = if (!crashText.isNullOrBlank()) DangerRed else InkMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (!crashText.isNullOrBlank()) "Crash report captured" else "No crashes recorded",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (!crashText.isNullOrBlank()) DangerRed else InkPrimary
+                        )
+                        Text(
+                            text = if (!crashText.isNullOrBlank()) {
+                                crashText!!.lines().take(3).joinToString(" · ")
+                            } else {
+                                "Copy live radio logs anytime to share debugging details."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 12.sp,
+                            color = InkMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedButton(
                         onClick = {
-                            CrashReporter.clearCrashReport(localCtx)
-                            crashText = null
-                            onCopied("Crash report cleared")
+                            val bundle = CrashReporter.buildDiagnosticBundle(localCtx)
+                            clipboard.setText(AnnotatedString(bundle))
+                            onCopied("Diagnostics copied")
                         },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Clear")
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = InkPrimary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Copy report", fontSize = 13.sp, color = InkPrimary)
+                    }
+                    if (!crashText.isNullOrBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                CrashReporter.clearCrashReport(localCtx)
+                                crashText = null
+                                onCopied("Crash report cleared")
+                            },
+                            modifier = Modifier.height(44.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Clear", fontSize = 13.sp, color = InkMuted)
+                        }
                     }
                 }
             }
@@ -465,8 +601,40 @@ fun ConnectScreen(
     }
 }
 
+private data class ThemeSwatch(
+    val id: String,
+    val label: String,
+    val colors: List<Color>
+)
+
 @Composable
-private fun CopyableValueRow(
+private fun SettingsGroup(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            fontFamily = PlusJakartaSans,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = InkMuted,
+            modifier = Modifier.padding(start = 4.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(GroupBg)
+                .border(1.dp, GroupBorder, RoundedCornerShape(16.dp))
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun CopyableSettingRow(
     label: String,
     value: String,
     onCopy: () -> Unit
@@ -474,28 +642,38 @@ private fun CopyableValueRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(RadioTokens.ChassisObsidian)
-            .border(1.dp, RadioTokens.HairlineBrass, RoundedCornerShape(10.dp))
-            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+            .clickable { onCopy() }
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = RadioTokens.DimSteel)
+            Text(text = label, fontSize = 11.sp, color = InkMuted)
             Text(
                 text = value,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyMedium,
-                color = RadioTokens.CreamInk
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                fontSize = 13.sp,
+                color = InkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         IconButton(onClick = onCopy) {
             Icon(
                 imageVector = Icons.Rounded.ContentCopy,
                 contentDescription = "Copy $label",
-                tint = RadioTokens.NixieAmber,
-                modifier = Modifier.size(20.dp)
+                tint = AccentGold,
+                modifier = Modifier.size(18.dp)
             )
         }
     }
 }
+
+@Composable
+private fun settingsTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = AccentGold,
+    unfocusedBorderColor = GroupBorder,
+    focusedTextColor = InkPrimary,
+    unfocusedTextColor = InkPrimary,
+    focusedLabelColor = AccentGold,
+    unfocusedLabelColor = InkMuted
+)

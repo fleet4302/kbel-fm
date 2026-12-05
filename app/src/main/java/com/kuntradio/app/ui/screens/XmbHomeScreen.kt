@@ -1,6 +1,9 @@
 package com.kuntradio.app.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -36,7 +39,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SettingsInputAntenna
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -99,15 +102,15 @@ import com.kuntradio.app.ui.theme.RadioTokens
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
-// Sleek modern matte smoky-pine glass surfaces
-private val DeckBg = Color(0xC40B110D)
-private val SlotBg = Color(0x88162019)
-private val HairlineBorder = Color(0x26F5F2EB)
+// Concentric radii & calm 3-step dark surface tokens (aurea-ui + ui-taste + interface-craft)
+private val DeckBg = Color(0xCC0D110E)
+private val SlotBg = Color(0x99171E19)
+private val HairlineBorder = Color(0x1CF5F2EB)
 private val WarmCream = Color(0xFFF5F2EB)
-private val WarmGold = Color(0xFFEBB040)
+private val WarmGold = Color(0xFFE8A838)
 private val ForestGreen = Color(0xFF4ADE80)
-private val CardRadius = RoundedCornerShape(20.dp)
-private val PillRadius = RoundedCornerShape(12.dp)
+private val CardRadius = RoundedCornerShape(18.dp)
+private val PillRadius = RoundedCornerShape(10.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,6 +152,12 @@ fun XmbHomeScreen(
     var showPlaylistSheet by remember { mutableStateOf(false) }
     var showEpisodeSheet by remember { mutableStateOf(false) }
     var showPacingSheet by remember { mutableStateOf(false) }
+    var cogTurns by remember { mutableIntStateOf(0) }
+    val cogRotation by animateFloatAsState(
+        targetValue = cogTurns * 180f,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "cog_spin"
+    )
 
     var minPod by remember { mutableIntStateOf(5) }
     var maxPod by remember { mutableIntStateOf(10) }
@@ -211,18 +220,23 @@ fun XmbHomeScreen(
                     }
                 }
                 IconButton(
-                    onClick = onOpenConnect,
+                    onClick = {
+                        cogTurns += 1
+                        onOpenConnect()
+                    },
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(DeckBg)
-                        .border(1.dp, if (isLoggedIn) ForestGreen.copy(alpha = 0.55f) else HairlineBorder, CircleShape)
+                        .border(1.dp, HairlineBorder, CircleShape)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.SettingsInputAntenna,
-                        contentDescription = "Spotify Settings",
-                        tint = if (isLoggedIn) ForestGreen else WarmGold,
-                        modifier = Modifier.size(19.dp)
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        tint = WarmCream,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer { rotationZ = cogRotation }
                     )
                 }
             }
@@ -624,8 +638,7 @@ fun XmbHomeScreen(
                     ) {
                         Text(
                             text = formatDurationMs(radioState.currentPositionMs),
-                            fontFamily = PlusJakartaSans,
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = WarmCream.copy(alpha = 0.65f)
                         )
                         val rightTime = if (radioState.mode == RadioMode.PODCAST && radioState.segmentTargetEndMs > 0L) {
@@ -635,8 +648,7 @@ fun XmbHomeScreen(
                         }
                         Text(
                             text = rightTime,
-                            fontFamily = PlusJakartaSans,
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = WarmCream.copy(alpha = 0.65f)
                         )
                     }
