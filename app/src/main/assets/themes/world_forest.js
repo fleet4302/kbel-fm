@@ -342,6 +342,8 @@ window.KuntWorlds = window.KuntWorlds || {};
     const boughTex = createPineBoughTexture();
 
     const trunkGeo = new THREE.CylinderGeometry(0.018, 0.115, 2.45, 7);
+    // Anchor trunk pivot at ground root (y = 0) so trunk and crown sway identically as one tree!
+    trunkGeo.translate(0, 1.225, 0);
     const trunkMat = new THREE.MeshLambertMaterial({
       map: barkTex,
       color: 0x6B4F3B,
@@ -502,16 +504,12 @@ window.KuntWorlds = window.KuntWorlds || {};
           const sway = Math.sin(simTime * (1.35 + energy) + t.swayPhase) * windAmp;
           const y0 = -1.90;
 
-          dummy.position.set(t.x, y0 + 1.22 * t.scale, t.z);
+          // Exact same root position & sway transform for both trunk and crown (zero clipping!)
+          dummy.position.set(t.x, y0, t.z);
           dummy.scale.setScalar(t.scale);
-          dummy.rotation.set(0, t.rot, sway * 0.35);
+          dummy.rotation.set(sway * 0.28, t.rot, sway);
           dummy.updateMatrix();
           trunks.setMatrixAt(i, dummy.matrix);
-
-          dummy.position.set(t.x, y0 + 0.04 * t.scale, t.z);
-          dummy.scale.setScalar(t.scale);
-          dummy.rotation.set(sway * 0.3, t.rot, sway);
-          dummy.updateMatrix();
           crowns.setMatrixAt(i, dummy.matrix);
         }
         trunks.instanceMatrix.needsUpdate = true;

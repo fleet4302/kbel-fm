@@ -459,15 +459,16 @@ fun ConnectScreen(
             }
         }
 
-        // 4. THEMES (2-column gallery of all 8 living 3D worlds + Day/Night cycle speed)
+        // 4. THEMES (2-column gallery of all 9 living 3D worlds + Day/Night cycle speed)
         SettingsGroup(title = "Themes & weather") {
             val themes = listOf(
                 ThemeSwatch("forest", "PNW Forest", "Pines · Birds · Rain", listOf(Color(0xFF0E2119), Color(0xFF1F3B2B), Color(0xFFD98B43))),
+                ThemeSwatch("christmas", "Christmas", "Cabins · Snow · Lights", listOf(Color(0xFF0A1628), Color(0xFF1A3A34), Color(0xFFFFC168))),
                 ThemeSwatch("desert", "Desert Highway", "Mesas · Milky Way", listOf(Color(0xFF281722), Color(0xFF7D3521), Color(0xFFE8A45C))),
                 ThemeSwatch("coast", "Pacific Coast", "Waves · Lighthouse", listOf(Color(0xFF0A1D2C), Color(0xFF1E4C63), Color(0xFFDDA174))),
                 ThemeSwatch("aurora", "Alpine Aurora", "Peaks · Snow · Lights", listOf(Color(0xFF050E16), Color(0xFF123A36), Color(0xFF4ADE80))),
                 ThemeSwatch("rooftop", "Rainy Rooftop", "Skyline · Ripples", listOf(Color(0xFF090E1A), Color(0xFF1E2D42), Color(0xFFE89B48))),
-                ThemeSwatch("lounge", "70s Lounge", "Woofers · Tube Glow", listOf(Color(0xFF140C08), Color(0xFF3A2314), Color(0xFFE8A438))),
+                ThemeSwatch("lounge", "70s Lounge", "Vinyl · Walnut · Glow", listOf(Color(0xFF140C08), Color(0xFF3A2314), Color(0xFFE8A438))),
                 ThemeSwatch("heaven", "Heaven", "Gold Clouds · Doves", listOf(Color(0xFF3D668E), Color(0xFFB5B9B8), Color(0xFFFBE6B8))),
                 ThemeSwatch("hell", "Hell", "Magma · Ember Storm", listOf(Color(0xFF0E0405), Color(0xFF4A1008), Color(0xFFFF5A1F)))
             )
