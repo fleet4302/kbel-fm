@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer analog tuner dial ring -->
+    <path
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="2.8"
+        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z" />
+    <!-- Inner recessed ring -->
+    <path
+        android:strokeColor="#5A4B38"
+        android:strokeWidth="1.5"
+        android:pathData="M54,32 A22,22 0 1,1 53.99,32 Z" />
+    <!-- Tuner needle pointing up-right -->
+    <path
+        android:strokeColor="#FFB020"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,54 L70,38" />
+    <!-- Center hub -->
+    <path
+        android:fillColor="#F5F0E6"
+        android:pathData="M54,49 A5,5 0 1,1 53.99,49 Z" />
+    <!-- ON AIR tally dot -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M54,70 A3.5,3.5 0 1,1 53.99,70 Z" />
+</vector>
