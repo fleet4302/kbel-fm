@@ -276,6 +276,10 @@ class RadioEngine(
         CrashReporter.log("startStation(${station.name}, show=${station.showName}, ep=${station.episodeName}, pl=${station.playlistName})")
         runAction {
             pacingOverride = null   // the station handed in was just read from the database
+            // Retuning from a programme that is on air: silence it now, so the tuning static is all
+            // you hear until the new station connects (not the old show for several more seconds).
+            val wasOnAir = _state.value.isOnAir && !remoteController.playerSnapshot.value.isPaused
+            if (wasOnAir) withTimeoutOrNull(GAP_PAUSE_TIMEOUT_MS) { remoteController.pause() }
             try {
                 restoreShuffleIfNeeded()
                 episodeFinished = false

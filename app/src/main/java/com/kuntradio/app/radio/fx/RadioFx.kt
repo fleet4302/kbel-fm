@@ -23,7 +23,9 @@ import kotlin.random.Random
 class RadioFx(context: Context) {
     private companion object {
         const val VOL_SWEEPER = 0.55f
-        const val VOL_STATIC = 0.22f
+        /** v3.6.2: the power-on and power-off blips are off; only the tuning static remains. */
+        const val POWER_BLIPS_ENABLED = false
+        const val VOL_STATIC = 0.35f
         const val VOL_TICK = 0.5f
         const val VOL_POWER = 0.6f
         const val VOL_PIPS = 0.3f
@@ -162,7 +164,7 @@ class RadioFx(context: Context) {
 
     /** Power-on blip; suspends for its 0.45 s length (0 wait when gated or not loaded). */
     suspend fun powerOn(gate: FxGate) {
-        if (!canPlayFx(gate)) return
+        if (!POWER_BLIPS_ENABLED || !canPlayFx(gate)) return
         val generation: Int
         val streamId: Int
         synchronized(lock) {
@@ -176,7 +178,7 @@ class RadioFx(context: Context) {
 
     /** Power-off blip, fire and forget. */
     fun powerOff(gate: FxGate) {
-        if (!canPlayFx(gate)) return
+        if (!POWER_BLIPS_ENABLED || !canPlayFx(gate)) return
         synchronized(lock) {
             if (released || !isLoaded(powerOffId)) return
             playOneShotLocked(powerOffId, VOL_POWER)

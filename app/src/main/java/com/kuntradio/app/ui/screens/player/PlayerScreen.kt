@@ -28,6 +28,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PanTool
+import androidx.compose.material.icons.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -435,11 +439,11 @@ fun PlayerScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BottomTab("Episodes", live(onOpenEpisodes))
-                BottomTab("Playlist", live(onOpenPlaylists))
-                BottomTab("Pacing", live(onOpenPacing))
+                BottomTab(Icons.Outlined.Tv, "Episodes", live(onOpenEpisodes))
+                BottomTab(Icons.Outlined.QueueMusic, "Playlist", live(onOpenPlaylists))
+                BottomTab(Icons.Outlined.Timer, "Pacing", live(onOpenPacing))
                 // Not red: signing off is not destructive (red is for ON AIR and destructive actions).
-                BottomTab("Sign off", live(onSignOff))
+                BottomTab(Icons.Outlined.PanTool, "Sign off", live(onSignOff))
             }
         }
     }
@@ -628,16 +632,15 @@ private fun SideButton(
     }
 }
 
+/** A thin outline symbol button; [label] is what screen readers say. */
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.BottomTab(label: String, onClick: () -> Unit) {
-    TextButton(
+private fun androidx.compose.foundation.layout.RowScope.BottomTab(icon: ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(
         onClick = onClick,
-        contentPadding = PaddingValues(horizontal = Kf.Space.x2),
-        colors = ButtonDefaults.textButtonColors(contentColor = Kf.Ink64),
         modifier = Modifier
-            .weight(1f, fill = false)
+            .weight(1f)
             .heightIn(min = Kf.Space.Tap)
     ) {
-        Text(label, style = Kf.Type.Label13, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(icon, contentDescription = label, tint = Kf.Ink64, modifier = Modifier.size(26.dp))
     }
 }
