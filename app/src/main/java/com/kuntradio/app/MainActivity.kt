@@ -125,9 +125,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
     val selectedTheme by viewModel.selectedTheme.collectAsStateWithLifecycle()
     val acceleratedCycle by viewModel.acceleratedCycle.collectAsStateWithLifecycle()
     val introFeedbackEnabled by viewModel.introFeedbackEnabled.collectAsStateWithLifecycle()
-    val djVoiceEnabled by viewModel.djVoiceEnabled.collectAsStateWithLifecycle()
     val sweepersEnabled by viewModel.sweepersEnabled.collectAsStateWithLifecycle()
-    val hourlySignalEnabled by viewModel.hourlySignalEnabled.collectAsStateWithLifecycle()
 
     var showConnectOverlay by rememberSaveable { mutableStateOf(false) }
     var dialSignal by rememberSaveable { mutableIntStateOf(0) }
@@ -323,9 +321,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     selectedTheme = selectedTheme,
                     acceleratedCycle = acceleratedCycle,
                     introFeedbackEnabled = introFeedbackEnabled,
-                    djVoiceEnabled = djVoiceEnabled,
                     sweepersEnabled = sweepersEnabled,
-                    hourlySignalEnabled = hourlySignalEnabled,
                     radioSoundsHint = radioSoundsHint,
                     radioError = radioState.statusMessage.takeIf { radioState.mode == RadioMode.ERROR },
                     sha1Fingerprint = viewModel.sha1Fingerprint,
@@ -340,9 +336,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     onSelectTheme = viewModel::selectTheme,
                     onSetAcceleratedCycle = viewModel::setAcceleratedCycle,
                     onSetIntroFeedbackEnabled = viewModel::setIntroFeedbackEnabled,
-                    onSetDjVoiceEnabled = viewModel::setDjVoiceEnabled,
                     onSetSweepersEnabled = viewModel::setSweepersEnabled,
-                    onSetHourlySignalEnabled = viewModel::setHourlySignalEnabled,
                     onCopied = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
                 )
             }

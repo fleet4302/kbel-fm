@@ -23,7 +23,7 @@ import kotlin.random.Random
 class RadioFx(context: Context) {
     private companion object {
         const val VOL_SWEEPER = 0.55f
-        const val VOL_STATIC = 0.35f
+        const val VOL_STATIC = 0.22f
         const val VOL_TICK = 0.5f
         const val VOL_POWER = 0.6f
         const val VOL_PIPS = 0.3f

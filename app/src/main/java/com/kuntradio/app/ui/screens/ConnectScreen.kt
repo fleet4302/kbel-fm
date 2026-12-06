@@ -74,9 +74,7 @@ fun ConnectScreen(
     selectedTheme: String,
     acceleratedCycle: Boolean,
     introFeedbackEnabled: Boolean,
-    djVoiceEnabled: Boolean,
     sweepersEnabled: Boolean,
-    hourlySignalEnabled: Boolean,
     /** Shown under the Radio title while the phone mutes every radio sound; null otherwise. */
     radioSoundsHint: String?,
     radioError: String?,
@@ -92,9 +90,7 @@ fun ConnectScreen(
     onSelectTheme: (String) -> Unit,
     onSetAcceleratedCycle: (Boolean) -> Unit,
     onSetIntroFeedbackEnabled: (Boolean) -> Unit,
-    onSetDjVoiceEnabled: (Boolean) -> Unit,
     onSetSweepersEnabled: (Boolean) -> Unit,
-    onSetHourlySignalEnabled: (Boolean) -> Unit,
     onCopied: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -165,11 +161,7 @@ fun ConnectScreen(
                     modifier = Modifier.padding(start = Kf.Space.Margin, end = Kf.Space.Margin, bottom = Kf.Space.x2)
                 )
             }
-            SwitchRow("DJ voice", "A short voice between programmes", djVoiceEnabled, accent, onSetDjVoiceEnabled)
-            RowSeparator()
-            SwitchRow("Sweepers and static", "Jingles and tuning noise", sweepersEnabled, accent, onSetSweepersEnabled)
-            RowSeparator()
-            SwitchRow("Hourly time signal", "Pips at the top of the hour", hourlySignalEnabled, accent, onSetHourlySignalEnabled)
+            SwitchRow("Tuning static", "Soft noise between stations", sweepersEnabled, accent, onSetSweepersEnabled)
             RowSeparator()
             SwitchRow("Startup sound and vibration", "Hiss and ticks at startup", introFeedbackEnabled, accent, onSetIntroFeedbackEnabled)
 

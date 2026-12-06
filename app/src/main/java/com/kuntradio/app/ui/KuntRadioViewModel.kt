@@ -119,9 +119,7 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     val selectedTheme = app.settingsStore.selectedTheme
     val acceleratedCycle = app.settingsStore.acceleratedCycle
     val introFeedbackEnabled = app.settingsStore.introFeedbackEnabled
-    val djVoiceEnabled = app.settingsStore.djVoiceEnabled
     val sweepersEnabled = app.settingsStore.sweepersEnabled
-    val hourlySignalEnabled = app.settingsStore.hourlySignalEnabled
 
     val stations: StateFlow<List<StationEntity>> = app.database.stationDao()
         .observeStations()
@@ -784,12 +782,10 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     fun selectTheme(themeId: String) = app.settingsStore.saveTheme(themeId)
     fun setAcceleratedCycle(enabled: Boolean) = app.settingsStore.saveAcceleratedCycle(enabled)
     fun setIntroFeedbackEnabled(enabled: Boolean) = app.settingsStore.saveIntroFeedbackEnabled(enabled)
-    fun setDjVoiceEnabled(enabled: Boolean) = app.settingsStore.saveDjVoiceEnabled(enabled)
     fun setSweepersEnabled(enabled: Boolean) {
         app.settingsStore.saveSweepersEnabled(enabled)
         if (!enabled) app.radioFx.stopStatic()   // "Sweepers and static" off: a running static stops now
     }
-    fun setHourlySignalEnabled(enabled: Boolean) = app.settingsStore.saveHourlySignalEnabled(enabled)
 
     private fun stopRetuneStatic(token: Int) {
         if (token == retuneStaticToken) app.radioFx.stopStatic()

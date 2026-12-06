@@ -502,8 +502,6 @@ private fun TopRow(
             Text(label, style = TrackedCaption, color = Kf.Ink100, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
-        LevelNeedles(active = state.isOnAir && !state.isPaused && !state.isError, accent = accent)
-        Spacer(Modifier.width(Kf.Space.x1))
         IconButton(onClick = onOpenSettings, modifier = Modifier.size(Kf.Space.Tap)) {
             Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Kf.Ink100)
         }

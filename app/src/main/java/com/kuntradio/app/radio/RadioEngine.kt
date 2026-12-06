@@ -147,6 +147,13 @@ class RadioEngine(
         private const val FADE_WHEN_PAUSED_MS = 120L
         /** After the pips fire, wait this long before scheduling the next hour (no double pips). */
         private const val PIPS_REARM_MS = 5_000L
+        /** Radio-style handover: the outgoing programme fades down over this long... */
+        private const val HANDOVER_FADE_OUT_MS = 2_200L
+        /** ...and the incoming one fades up over this long, straight after (no sweeper, no voice). */
+        private const val HANDOVER_FADE_IN_MS = 2_600L
+        /** Back to a podcast after a break it restarts at least this far before where it faded out. */
+        private const val HANDOVER_REWIND_MS = 15_000L
+        private const val HANDOVERS_ARE_PLAIN_FADES = true
         /** Sign-off fade before Spotify is paused. */
         private const val SIGN_OFF_FADE_MS = 400L
         /** "Long ago": makes the station ID due at the first handover. */
@@ -346,12 +353,12 @@ class RadioEngine(
         var cued = false
         try {
             // Resume point (with rewind) is computed once and used by the cue and the start alike
-            val rewindMs = if (applyRewind) station.rewindSeconds * 1000L else 0L
+            val rewindMs = if (applyRewind) maxOf(station.rewindSeconds * 1000L, HANDOVER_REWIND_MS) else 0L
             val resumePos = (savedPodcastPosMs - rewindMs).coerceAtLeast(0L)
 
             if (smoothCrossfade) {
                 _state.value = _state.value.copy(statusMessage = "Fading back to talk…")
-                savedVol = audioFader.fadeOut(durationMs = fadeOutMs(1100L))
+                savedVol = audioFader.fadeOut(durationMs = fadeOutMs(HANDOVER_FADE_OUT_MS))
                 val prepared = prepareGap(station, Handover.TO_TALK, savedVol)
                 if (prepared != null) {
                     // Cue the episode (load + seek) at volume 0 and hold it paused, so the talk
@@ -401,7 +408,7 @@ class RadioEngine(
                 songIndexInBreak = 0,
                 totalSongsInBreak = 0,
                 statusMessage = if (applyRewind && rewindMs > 0L) {
-                    "Back to talk · rewound ${station.rewindSeconds}s"
+                    "Back to talk · rewound ${rewindMs / 1000L}s"
                 } else {
                     "Live talk segment"
                 }
@@ -410,7 +417,7 @@ class RadioEngine(
             if (smoothCrossfade && savedVol != null) {
                 if (gapResult == null) delay(220L)
                 // No captured target: a level the user set during the gap (even 0) is kept
-                audioFader.fadeIn(durationMs = fadeInAfterHandoverMs(gapResult, 1200L))
+                audioFader.fadeIn(durationMs = fadeInAfterHandoverMs(gapResult, HANDOVER_FADE_IN_MS))
             }
         } finally {
             audioFader.restoreImmediately()
@@ -503,7 +510,7 @@ class RadioEngine(
 
             // Smooth radio fade-out of the podcast before bringing music in
             _state.value = _state.value.copy(statusMessage = "Fading out to music…")
-            val savedVol = audioFader.fadeOut(durationMs = fadeOutMs(1400L))
+            val savedVol = audioFader.fadeOut(durationMs = fadeOutMs(HANDOVER_FADE_OUT_MS))
 
             // Update saved position right after fade-out finishes
             val snap = remoteController.playerSnapshot.value
@@ -530,7 +537,7 @@ class RadioEngine(
             if (_state.value.mode == RadioMode.MUSIC) {
                 delay(280L)
                 // No captured target: a level the user set during the gap (even 0) is kept
-                audioFader.fadeIn(durationMs = fadeInAfterHandoverMs(gapResult, 1650L))
+                audioFader.fadeIn(durationMs = fadeInAfterHandoverMs(gapResult, HANDOVER_FADE_IN_MS))
             }
         } finally {
             audioFader.restoreImmediately()
@@ -632,6 +639,9 @@ class RadioEngine(
      * inside the caller's `finally { audioFader.restoreImmediately() }`.
      */
     private fun prepareGap(station: StationEntity, handover: Handover, preFadeVolume: Int): PreparedGap? {
+        // v3.6.1: handovers are a plain fade out / fade in. The sweeper + DJ voice gap below is
+        // kept dormant (the voice is gone) and never runs.
+        if (HANDOVERS_ARE_PLAIN_FADES) return null
         if (gapSkip.consume()) {
             CrashReporter.log("Handover: previous gap was interrupted; direct handover")
             return null
@@ -721,7 +731,7 @@ class RadioEngine(
         signOnFxJob?.cancel()
         val gate = fx.gate(audioFader.userVolume())
         signOnFxJob = scope.launch { fx.powerOn(gate) }
-        startPips()
+        // v3.6.1: no hourly time signal, so startPips() is not called (kept dormant)
     }
 
     /** One hourly-pips coroutine per broadcast; a new station does not start a second one. */

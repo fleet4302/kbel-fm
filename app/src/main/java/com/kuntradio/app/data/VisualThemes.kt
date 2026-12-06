@@ -9,13 +9,13 @@ object VisualThemes {
     const val LOUNGE_DARK = "lounge_dark"
     const val LOUNGE_LIGHT = "lounge_light"
 
-    /** New installs: the lounge that follows the phone's dark/light setting. */
-    const val DEFAULT = LOUNGE_AUTO
+    /** New installs, and anyone whose saved world is shelved or gone. */
+    const val DEFAULT = "night_drive"
+
+    /** v3.6.1: the lounges are shelved (code kept, not offered, never shown); see [migratedThemeId]. */
+    val shelved: Set<String> = setOf(LOUNGE_AUTO, LOUNGE_DARK, LOUNGE_LIGHT)
 
     val all: List<VisualTheme> = listOf(
-        VisualTheme(LOUNGE_AUTO, "Lounge (auto)"),
-        VisualTheme(LOUNGE_DARK, "Lounge — dark"),
-        VisualTheme(LOUNGE_LIGHT, "Lounge — light"),
         VisualTheme("forest", "Forest"),
         VisualTheme("coast", "Coast"),
         VisualTheme("aurora", "Aurora"),
@@ -31,17 +31,13 @@ object VisualThemes {
     fun isKnown(id: String?): Boolean = id != null && id in ids
 }
 
-/** Old ids that map to a specific new world; every other unknown id goes to [VisualThemes.DEFAULT]. */
-private val RenamedThemes = mapOf("lounge" to VisualThemes.LOUNGE_DARK)
-
 /**
- * The world a saved theme id stands for in v3.6.0: a current id is kept, the old `lounge` is the dark
- * lounge, and the removed worlds (heaven, hell, desert, rooftop), unknown ids and no value at all are
- * `lounge_auto`. Idempotent.
+ * The world a saved theme id stands for (v3.6.1): a listed world is kept; the shelved lounges, the
+ * removed worlds (heaven, hell, desert, rooftop), unknown ids and no value at all are
+ * [VisualThemes.DEFAULT] (night_drive). Idempotent.
  */
 fun migratedThemeId(saved: String?): String = when {
     VisualThemes.isKnown(saved) -> saved!!
-    saved != null && saved in RenamedThemes -> RenamedThemes.getValue(saved)
     else -> VisualThemes.DEFAULT
 }
 

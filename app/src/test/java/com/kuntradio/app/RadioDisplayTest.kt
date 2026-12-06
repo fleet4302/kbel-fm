@@ -114,13 +114,11 @@ class RadioDisplayTest {
 
     // ---- tokens ----
 
-    // Every world except lounge_auto, which borrows the dark or light lounge's accent.
-    private val themeIds = listOf("lounge_dark", "lounge_light", "forest", "coast", "aurora", "christmas", "neon_city", "reef", "orbit", "night_drive")
+    // Every listed world (the lounges are shelved in v3.6.1).
+    private val themeIds = listOf("forest", "coast", "aurora", "christmas", "neon_city", "reef", "orbit", "night_drive")
 
     @Test fun accentsAreThePerWorldColours() {
         val expected = mapOf(
-            "lounge_dark" to Color(0xFFFFB966),
-            "lounge_light" to Color(0xFFD38931),
             "forest" to Color(0xFF7BD88F),
             "coast" to Color(0xFF4FC3F7),
             "aurora" to Color(0xFF5CF2C0),
@@ -133,16 +131,12 @@ class RadioDisplayTest {
         for ((id, c) in expected) for (dark in listOf(true, false)) assertEquals(id, c, Kf.accentFor(id, dark))
     }
 
-    @Test fun loungeAutoFollowsSystemDarkMode() {
-        assertEquals(Kf.accentFor("lounge_dark", true), Kf.accentFor("lounge_auto", systemDark = true))
-        assertEquals(Kf.accentFor("lounge_light", true), Kf.accentFor("lounge_auto", systemDark = false))
-    }
-
-    @Test fun unknownThemeFollowsLoungeAuto() {
-        // An unknown id is shown as lounge_auto (theme migration), so it gets the same accent.
-        assertEquals(Kf.accentFor("lounge_auto", true), Kf.accentFor("nope", true))
-        assertEquals(Kf.accentFor("lounge_auto", false), Kf.accentFor("nope", false))
-        assertEquals(Kf.accentFor("lounge_dark", true), Kf.accentFor("lounge", true))
+    @Test fun shelvedAndUnknownThemesUseTheDefaultWorldsAccent() {
+        // Shelved lounges and unknown ids are shown as the default world (night_drive), so they share its accent.
+        for (id in listOf("lounge_auto", "lounge_dark", "lounge_light", "lounge", "nope")) {
+            assertEquals(id, Kf.accentFor("night_drive", true), Kf.accentFor(id, true))
+            assertEquals(id, Kf.accentFor("night_drive", false), Kf.accentFor(id, false))
+        }
     }
 
     @Test fun everyAccentHasAaContrastOnSurface() {

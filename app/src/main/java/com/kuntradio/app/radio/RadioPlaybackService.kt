@@ -118,9 +118,6 @@ class RadioPlaybackService : Service() {
                 }
                 observeEngineState()
                 registerNoisyReceiver()
-                // Start the DJ's TextToSpeech engine now, off the critical path, so the first
-                // handover's speak() finds it ready within its 300 ms limit.
-                serviceScope.launch { runCatching { app.djVoice.warmUp() } }
                 if (stationId > 0L) {
                     serviceScope.launch(Dispatchers.IO) {
                         val station = runCatching { app.database.stationDao().getById(stationId) }.getOrNull()
@@ -268,6 +265,14 @@ class RadioPlaybackService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /** The app was swiped away from recents: sign off, so the next launch starts untuned. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        app.radioEngine.stopBroadcast()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
 
     override fun onDestroy() {
         unregisterNoisyReceiver()
