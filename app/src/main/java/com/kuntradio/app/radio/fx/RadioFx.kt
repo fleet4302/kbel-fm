@@ -23,7 +23,8 @@ import kotlin.random.Random
 class RadioFx(context: Context) {
     private companion object {
         const val VOL_SWEEPER = 0.55f
-        /** v3.6.2: the power-on and power-off blips are off; only the tuning static remains. */
+        /** v3.6.4: every radio sound effect (static, ticks, sweepers, power blips, pips) is off. */
+        const val SOUND_EFFECTS_ENABLED = false
         const val POWER_BLIPS_ENABLED = false
         const val VOL_STATIC = 0.35f
         const val VOL_TICK = 0.5f
@@ -106,7 +107,7 @@ class RadioFx(context: Context) {
      * [stopAll] ends the wait early.
      */
     suspend fun playSweeper(gate: FxGate): Long {
-        if (!canPlayFx(gate)) return 0L
+        if (!SOUND_EFFECTS_ENABLED || !canPlayFx(gate)) return 0L
         val durationMs: Long
         val generation: Int
         val streamId: Int
@@ -126,7 +127,7 @@ class RadioFx(context: Context) {
 
     /** Starts the looping tuning static at the current [setStaticAmount]. No-op if already running. */
     fun startStatic(gate: FxGate) {
-        if (!canPlayFx(gate)) return
+        if (!SOUND_EFFECTS_ENABLED || !canPlayFx(gate)) return
         synchronized(lock) {
             if (released || staticStream != 0 || !isLoaded(staticId)) return
             val v = VOL_STATIC * staticAmount
@@ -155,7 +156,7 @@ class RadioFx(context: Context) {
 
     /** Dial tick. */
     fun tick(gate: FxGate) {
-        if (!canPlayFx(gate)) return
+        if (!SOUND_EFFECTS_ENABLED || !canPlayFx(gate)) return
         synchronized(lock) {
             if (released || !isLoaded(tickId)) return
             playOneShotLocked(tickId, VOL_TICK)
@@ -187,7 +188,7 @@ class RadioFx(context: Context) {
 
     /** Hourly time pips, fire and forget (gated by the hourly setting, not the sweeper one). */
     fun pips(gate: FxGate) {
-        if (!canPip(gate)) return
+        if (!SOUND_EFFECTS_ENABLED || !canPip(gate)) return
         synchronized(lock) {
             if (released || !isLoaded(pipsId)) return
             playOneShotLocked(pipsId, VOL_PIPS)

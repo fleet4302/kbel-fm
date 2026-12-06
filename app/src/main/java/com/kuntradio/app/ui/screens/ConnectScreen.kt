@@ -153,16 +153,6 @@ fun ConnectScreen(
 
             // 2. RADIO
             SectionTitle("Radio")
-            if (radioSoundsHint != null) {
-                Text(
-                    radioSoundsHint,
-                    style = Kf.Type.Label13,
-                    color = Kf.Ink64,
-                    modifier = Modifier.padding(start = Kf.Space.Margin, end = Kf.Space.Margin, bottom = Kf.Space.x2)
-                )
-            }
-            SwitchRow("Tuning static", "Soft noise between stations", sweepersEnabled, accent, onSetSweepersEnabled)
-            RowSeparator()
             SwitchRow("Startup sound and vibration", "Hiss and ticks at startup", introFeedbackEnabled, accent, onSetIntroFeedbackEnabled)
 
             // 3. ACCOUNT
