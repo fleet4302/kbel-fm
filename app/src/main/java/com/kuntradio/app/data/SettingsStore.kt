@@ -6,8 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Visual preferences (3D world theme, accelerated day/night cycle, startup intro sound and
- * vibration).
+ * Visual and sound preferences (3D world theme, accelerated day/night cycle, startup intro sound
+ * and vibration, DJ voice, sweepers and static, hourly time signal).
  *
  * Moved out of AppUpdater in v3.3.1. Uses the same "kunt_fm_prefs" file and keys, so existing
  * choices carry over unchanged.
@@ -18,6 +18,9 @@ class SettingsStore(context: Context) {
         private const val KEY_THEME = "visual_theme"
         private const val KEY_ACCELERATED_CYCLE = "accelerated_cycle"
         private const val KEY_INTRO_FEEDBACK = "intro_feedback_enabled"
+        private const val KEY_DJ_VOICE = "dj_voice_enabled"
+        private const val KEY_FX_SWEEPERS = "fx_sweepers_enabled"
+        private const val KEY_HOURLY_SIGNAL = "hourly_signal_enabled"
         const val DEFAULT_THEME = "forest"
     }
 
@@ -38,6 +41,21 @@ class SettingsStore(context: Context) {
     )
     val introFeedbackEnabled: StateFlow<Boolean> = _introFeedbackEnabled.asStateFlow()
 
+    private val _djVoiceEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_DJ_VOICE, true)
+    )
+    val djVoiceEnabled: StateFlow<Boolean> = _djVoiceEnabled.asStateFlow()
+
+    private val _sweepersEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_FX_SWEEPERS, true)
+    )
+    val sweepersEnabled: StateFlow<Boolean> = _sweepersEnabled.asStateFlow()
+
+    private val _hourlySignalEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_HOURLY_SIGNAL, true)
+    )
+    val hourlySignalEnabled: StateFlow<Boolean> = _hourlySignalEnabled.asStateFlow()
+
     fun saveTheme(themeId: String) {
         prefs.edit().putString(KEY_THEME, themeId).apply()
         _selectedTheme.value = themeId
@@ -51,5 +69,20 @@ class SettingsStore(context: Context) {
     fun saveIntroFeedbackEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_INTRO_FEEDBACK, enabled).apply()
         _introFeedbackEnabled.value = enabled
+    }
+
+    fun saveDjVoiceEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DJ_VOICE, enabled).apply()
+        _djVoiceEnabled.value = enabled
+    }
+
+    fun saveSweepersEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FX_SWEEPERS, enabled).apply()
+        _sweepersEnabled.value = enabled
+    }
+
+    fun saveHourlySignalEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HOURLY_SIGNAL, enabled).apply()
+        _hourlySignalEnabled.value = enabled
     }
 }

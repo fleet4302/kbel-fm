@@ -7,6 +7,25 @@ import com.kuntradio.app.spotify.SpotifyEpisode
 import com.kuntradio.app.spotify.SpotifyRemoteController
 import com.kuntradio.app.spotify.SpotifyTrack
 import com.kuntradio.app.spotify.SpotifyWebApi
+import com.kuntradio.app.radio.fx.DjContext
+import com.kuntradio.app.radio.fx.DjLines
+import com.kuntradio.app.radio.fx.EngineFx
+import com.kuntradio.app.radio.fx.FxGate
+import com.kuntradio.app.radio.fx.GapControl
+import com.kuntradio.app.radio.fx.GapPlan
+import com.kuntradio.app.radio.fx.GapSkip
+import com.kuntradio.app.radio.fx.HandoverResult
+import com.kuntradio.app.radio.fx.fadeInAfterHandoverMs
+import com.kuntradio.app.radio.fx.HANDOVER_LINE_MS
+import com.kuntradio.app.radio.fx.Handover
+import com.kuntradio.app.radio.fx.djLines
+import com.kuntradio.app.radio.fx.handoverLineText
+import com.kuntradio.app.radio.fx.lastSongOf
+import com.kuntradio.app.radio.fx.pipsDueAt
+import com.kuntradio.app.radio.fx.pipsWaitMs
+import com.kuntradio.app.radio.fx.planGap
+import com.kuntradio.app.radio.fx.runHandoverGap
+import com.kuntradio.app.radio.fx.shouldPlayPips
 import com.kuntradio.app.util.CrashReporter
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -15,11 +34,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalTime
 import java.util.concurrent.Executors
 import kotlin.random.Random
 
@@ -48,10 +70,25 @@ data class RadioUiState(
     val chapters: List<ChapterMarker> = emptyList(),
     val songIndexInBreak: Int = 0,
     val totalSongsInBreak: Int = 0,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    /** "That was <title> · <artist>" for 8 s after a song ends inside a break; else null. */
+    val handoverLine: String? = null,
+    /** The song that most recently ended in a break (kept until the next one ends or a new station). */
+    val lastSongTitle: String? = null,
+    val lastSongArtist: String? = null,
+    /** True during the handover gap (programme paused, sweeper / DJ voice playing). */
+    val isHandover: Boolean = false,
+    /** In PAUSED: the mode the pause came from (the engine's modeBeforePause); null otherwise/unknown. */
+    val pausedFrom: RadioMode? = null
 ) {
     val isOnAir: Boolean
         get() = mode == RadioMode.PODCAST || mode == RadioMode.MUSIC
+
+    /** PODCAST only: ms left until the planned music break (never negative); null otherwise. */
+    val msUntilBreak: Long?
+        get() = if (mode == RadioMode.PODCAST && segmentTargetEndMs > 0L) {
+            (segmentTargetEndMs - currentPositionMs).coerceAtLeast(0L)
+        } else null
 
     val segmentProgress: Float
         get() {
@@ -80,13 +117,32 @@ class RadioEngine(
     private val remoteController: SpotifyRemoteController,
     private val chapterResolver: ChapterResolver,
     private val stationDao: StationDao,
-    private val audioFader: AudioFader
+    private val audioFader: AudioFader,
+    /** Sweepers, DJ voice, power blips and pips (see [EngineFx]). */
+    private val fx: EngineFx,
+    /** Monotonic ms clock for DJ timing and the handover line's expiry. */
+    private val clock: () -> Long = { SystemClock.elapsedRealtime() },
+    private val localTime: () -> LocalTime = { LocalTime.now() }
 ) {
     companion object {
         /** Treat the episode as finished this close to its end. */
         private const val EPISODE_END_MARGIN_MS = 2_000L
         /** Ignore Spotify's "playing" state for this long after we pause (snapshot lag). */
         private const val PAUSE_SETTLE_MS = 1_500L
+        /** Handover gap: how long Spotify may take to accept the pause before we hand over the old way. */
+        private const val GAP_PAUSE_TIMEOUT_MS = 1_500L
+        /** Handover gap: how long Spotify may take to REPORT paused before we hand over the old way. */
+        private const val GAP_PAUSE_CONFIRM_MS = 600L
+        /** Handover gap: let the paused player's audio drain before the volume comes back up. */
+        private const val GAP_SETTLE_MS = 80L
+        /** Fade length when Spotify is already paused (nothing audible to fade). */
+        private const val FADE_WHEN_PAUSED_MS = 120L
+        /** After the pips fire, wait this long before scheduling the next hour (no double pips). */
+        private const val PIPS_REARM_MS = 5_000L
+        /** Sign-off fade before Spotify is paused. */
+        private const val SIGN_OFF_FADE_MS = 400L
+        /** "Long ago": makes the station ID due at the first handover. */
+        private const val LONG_AGO_MS = Long.MIN_VALUE / 4
     }
 
     private val engineDispatcher = Executors.newSingleThreadExecutor { r ->
@@ -118,13 +174,69 @@ class RadioEngine(
     private var currentSongStartedElapsedMs: Long = 0L
     /** Set when the current episode reached its end; the next return-to-talk advances episodes. */
     private var episodeFinished: Boolean = false
+    /** When the DJ last said the station ID / the time (clock() ms). */
+    private var lastIdAtMs: Long = LONG_AGO_MS
+    private var lastTimeCheckAtMs: Long = LONG_AGO_MS
+    /** clock() ms at which [RadioUiState.handoverLine] is cleared by the monitor loop. */
+    private var handoverLineExpiresAtMs: Long = 0L
+    private var pipsJob: Job? = null
+    private var signOnFxJob: Job? = null
+    /** A gap a user action interrupted: the next handover goes direct, once. */
+    private val gapSkip = GapSkip()
+    /** The handover whose gap is running (for [gapSkip]). */
+    private var currentHandover: Handover? = null
+    /** A Pause interrupted this handover's gap: Resume finishes it (direct) instead of resuming the old tail. */
+    private var resumeInto: Handover? = null
+
+    /** A handover gap that has been decided on (lines picked, sounds gated) but not run yet. */
+    private class PreparedGap(val handover: Handover, val gate: FxGate, val dj: DjLines, val plan: GapPlan, val nowMs: Long)
+
+    /** The engine's side of a handover gap (see [runHandoverGap]). */
+    private val gapControl = object : GapControl {
+        override suspend fun pauseProgramme(): Boolean {
+            val paused = withTimeoutOrNull(GAP_PAUSE_TIMEOUT_MS) { remoteController.pause() }?.isSuccess == true
+            if (!paused) {
+                CrashReporter.log("Handover: Spotify pause failed; direct handover")
+                return false
+            }
+            // Raise the volume only once Spotify reports paused, so no programme leaks at full level
+            val confirmed = withTimeoutOrNull(GAP_PAUSE_CONFIRM_MS) {
+                remoteController.playerSnapshot.first { it.isPaused }
+            } != null
+            if (!confirmed) {
+                CrashReporter.log("Handover: pause not confirmed; direct handover")
+                return false
+            }
+            delay(GAP_SETTLE_MS)
+            return true
+        }
+
+        override fun raiseForGap() = audioFader.raiseForGap()
+        override fun duckForProgramme() = audioFader.duckForProgramme()
+
+        override fun handoverStarted() {
+            _state.value = _state.value.copy(isHandover = true)
+        }
+
+        override fun handoverEnded(cancelled: Boolean) {
+            if (cancelled) currentHandover?.let(gapSkip::interrupted)
+            val st = _state.value
+            _state.value = st.copy(isHandover = false, handoverLine = if (cancelled) null else st.handoverLine)
+        }
+    }
 
     /**
      * Runs [block] as the single active action: cancels the previous action and the monitor
      * loop first, then (optionally) restarts the monitor once the action completes.
      */
-    private fun runAction(restartMonitor: Boolean = true, block: suspend () -> Unit) {
+    private fun runAction(
+        restartMonitor: Boolean = true,
+        beforeCancel: (() -> Unit)? = null,
+        block: suspend () -> Unit
+    ) {
         scope.launch {
+            // Runs on the engine thread before anything is cancelled (see pauseForAudioBecomingNoisy)
+            beforeCancel?.invoke()
             val me = coroutineContext[Job]
             val previousAction = actionJob
             val previousMonitor = monitorJob
@@ -134,6 +246,8 @@ class RadioEngine(
             previousAction?.cancelAndJoin()
             try {
                 block()
+                // An interrupted gap is skipped only by the handover the interrupting action makes
+                gapSkip.clear()
             } finally {
                 if (actionJob === me) actionJob = null
             }
@@ -146,6 +260,7 @@ class RadioEngine(
     fun startStation(station: StationEntity) {
         CrashReporter.log("startStation(${station.name}, show=${station.showName}, ep=${station.episodeName}, pl=${station.playlistName})")
         runAction {
+            pacingOverride = null   // the station handed in was just read from the database
             try {
                 restoreShuffleIfNeeded()
                 episodeFinished = false
@@ -156,6 +271,7 @@ class RadioEngine(
                     nowPlayingSubtitle = "Tuning signal & loading chapters…",
                     artworkUrl = station.episodeImageUrl ?: station.showImageUrl
                 )
+                signOn()
 
                 val tracksRes = runCatching { webApi.getPlaylistTracks(station.playlistId) }
                     .getOrElse { Result.failure(it) }
@@ -209,22 +325,39 @@ class RadioEngine(
     }
 
     private suspend fun enterPodcastBlock(
-        station: StationEntity,
+        stationIn: StationEntity,
         applyRewind: Boolean,
         smoothCrossfade: Boolean = false
     ) {
+        val station = withPacing(stationIn)
         var savedVol: Int? = null
+        var gapResult: HandoverResult? = null
+        var cued = false
         try {
-            if (smoothCrossfade) {
-                _state.value = _state.value.copy(statusMessage = "Fading back to talk…")
-                savedVol = audioFader.fadeOut(durationMs = 1100L)
-            }
-            restoreShuffleIfNeeded()
-
+            // Resume point (with rewind) is computed once and used by the cue and the start alike
             val rewindMs = if (applyRewind) station.rewindSeconds * 1000L else 0L
             val resumePos = (savedPodcastPosMs - rewindMs).coerceAtLeast(0L)
 
-            val playRes = remoteController.playUriAtPosition(station.episodeUri, resumePos)
+            if (smoothCrossfade) {
+                _state.value = _state.value.copy(statusMessage = "Fading back to talk…")
+                savedVol = audioFader.fadeOut(durationMs = fadeOutMs(1100L))
+                val prepared = prepareGap(station, Handover.TO_TALK, savedVol)
+                if (prepared != null) {
+                    // Cue the episode (load + seek) at volume 0 and hold it paused, so the talk
+                    // starts straight after the DJ line instead of after Spotify's load/seek.
+                    restoreShuffleIfNeeded()
+                    cued = cueEpisodePaused(station.episodeUri, resumePos)
+                    gapResult = runGap(prepared, programmeAlreadyPaused = cued)
+                }
+            }
+            restoreShuffleIfNeeded()
+
+            val playRes = if (cued && gapResult != null) {
+                remoteController.resume().takeIf { it.isSuccess }
+                    ?: remoteController.playUriAtPosition(station.episodeUri, resumePos)
+            } else {
+                remoteController.playUriAtPosition(station.episodeUri, resumePos)
+            }
             if (playRes.isFailure) {
                 audioFader.restoreImmediately()
                 fail("Failed to start podcast: ${playRes.exceptionOrNull()?.message}")
@@ -262,8 +395,9 @@ class RadioEngine(
             )
 
             if (smoothCrossfade && savedVol != null) {
-                delay(220L)
-                audioFader.fadeIn(targetVolume = savedVol, durationMs = 1200L)
+                if (gapResult == null) delay(220L)
+                // No captured target: a level the user set during the gap (even 0) is kept
+                audioFader.fadeIn(durationMs = fadeInAfterHandoverMs(gapResult, 1200L))
             }
         } finally {
             audioFader.restoreImmediately()
@@ -275,7 +409,9 @@ class RadioEngine(
      * advances the station to the show's next unplayed episode first (H1 fix: previously the
      * engine resumed a few seconds before the end and looped break → 5s talk → break forever).
      */
-    private suspend fun returnToTalk(station: StationEntity) {
+    private suspend fun returnToTalk(stationIn: StationEntity) {
+        val station = withPacing(stationIn)
+        noteSongEnded(station)
         if (!episodeFinished) {
             enterPodcastBlock(station, applyRewind = true, smoothCrossfade = true)
             return
@@ -325,9 +461,12 @@ class RadioEngine(
     }
 
     private suspend fun finishBroadcast(station: StationEntity, message: String) {
+        stopPips()
         restoreShuffleIfNeeded()
         remoteController.pause()
         audioFader.restoreImmediately()
+        // The broadcast ended on its own: same sign-off blip as Stop
+        fx.powerOff(fx.gate(audioFader.userVolume()))
         stationDao.updateProgress(station.id, savedPodcastPosMs)
         _state.value = RadioUiState(
             activeStation = station.copy(lastPodcastPositionMs = savedPodcastPosMs),
@@ -339,8 +478,8 @@ class RadioEngine(
         )
     }
 
-    private suspend fun enterMusicBreak(station: StationEntity) {
-        var savedVol: Int? = null
+    private suspend fun enterMusicBreak(stationIn: StationEntity) {
+        val station = withPacing(stationIn)
         try {
             val minSongs = station.minSongsPerBreak.coerceAtLeast(1)
             val maxSongs = station.maxSongsPerBreak.coerceAtLeast(minSongs)
@@ -348,7 +487,7 @@ class RadioEngine(
 
             // Smooth radio fade-out of the podcast before bringing music in
             _state.value = _state.value.copy(statusMessage = "Fading out to music…")
-            savedVol = audioFader.fadeOut(durationMs = 1400L)
+            val savedVol = audioFader.fadeOut(durationMs = fadeOutMs(1400L))
 
             // Update saved position right after fade-out finishes
             val snap = remoteController.playerSnapshot.value
@@ -356,6 +495,9 @@ class RadioEngine(
                 savedPodcastPosMs = snap.estimatedPositionMs()
             }
             stationDao.updateProgress(station.id, savedPodcastPosMs)
+
+            // TO_MUSIC is not pre-cued (the song is chosen and shown by playNextSongInBreak)
+            val gapResult = runGap(prepareGap(station, Handover.TO_MUSIC, savedVol))
 
             _state.value = _state.value.copy(
                 mode = RadioMode.MUSIC,
@@ -370,7 +512,8 @@ class RadioEngine(
             // Let Spotify lock onto the track, then swell music smoothly back to user's volume
             if (_state.value.mode == RadioMode.MUSIC) {
                 delay(280L)
-                audioFader.fadeIn(targetVolume = savedVol, durationMs = 1650L)
+                // No captured target: a level the user set during the gap (even 0) is kept
+                audioFader.fadeIn(durationMs = fadeInAfterHandoverMs(gapResult, 1650L))
             }
         } finally {
             audioFader.restoreImmediately()
@@ -378,6 +521,7 @@ class RadioEngine(
     }
 
     private suspend fun playNextSongInBreak(station: StationEntity) {
+        noteSongEnded(station)
         val currentIdx = _state.value.songIndexInBreak
         val total = _state.value.totalSongsInBreak
         if (currentIdx >= total) {
@@ -461,6 +605,129 @@ class RadioEngine(
         if (!before) remoteController.setShuffle(false)
     }
 
+    /** A shorter fade when Spotify is already paused (e.g. Switch pressed while paused or mid-gap). */
+    private fun fadeOutMs(normalMs: Long): Long =
+        if (remoteController.playerSnapshot.value.isPaused) FADE_WHEN_PAUSED_MS else normalMs
+
+    /**
+     * Decides the handover gap after the fade-out ([preFadeVolume] = fadeOut's return): null (direct
+     * handover) when a gap was just interrupted or nothing would be audible. Run it with [runGap],
+     * inside the caller's `finally { audioFader.restoreImmediately() }`.
+     */
+    private fun prepareGap(station: StationEntity, handover: Handover, preFadeVolume: Int): PreparedGap? {
+        if (gapSkip.consume()) {
+            CrashReporter.log("Handover: previous gap was interrupted; direct handover")
+            return null
+        }
+        val gate = fx.gate(preFadeVolume)
+        val st = _state.value
+        // Back-announce only a song that ended just now (its "That was" line is still showing)
+        val freshSong = handover == Handover.TO_TALK && st.handoverLine != null
+        val now = clock()
+        val dj = djLines(
+            DjContext(
+                handover = handover,
+                frequencyLabel = station.frequencyLabel,
+                callSign = station.name,
+                showName = station.showName,
+                lastSongTitle = if (freshSong) st.lastSongTitle else null,
+                lastSongArtist = if (freshSong) st.lastSongArtist else null,
+                nowMs = now,
+                lastIdAtMs = lastIdAtMs,
+                lastTimeCheckAtMs = lastTimeCheckAtMs,
+                localTime = localTime(),
+                random = Random.Default
+            )
+        )
+        val plan = planGap(gate, dj.sentences) ?: return null
+        return PreparedGap(handover, gate, dj, plan, now)
+    }
+
+    /** Runs a prepared gap (null -> nothing, direct handover). See [runHandoverGap]. */
+    private suspend fun runGap(prepared: PreparedGap?, programmeAlreadyPaused: Boolean = false): HandoverResult? {
+        if (prepared == null) return null
+        currentHandover = prepared.handover
+        val result = try {
+            runHandoverGap(
+                gapControl, fx.handoverFx(prepared.gate), prepared.plan,
+                programmeAlreadyPaused = programmeAlreadyPaused
+            )
+        } finally {
+            currentHandover = null
+        } ?: return null
+        if (result.spoke) {
+            if (prepared.dj.saidStationId) lastIdAtMs = prepared.nowMs
+            if (prepared.dj.saidTimeCheck) lastTimeCheckAtMs = prepared.nowMs
+        }
+        return result
+    }
+
+    /**
+     * Loads [uri] at [positionMs] (volume is 0 after the fade-out) and pauses it, confirmed paused.
+     * False when either step fails: the caller then hands over the old way (gap, then load).
+     */
+    private suspend fun cueEpisodePaused(uri: String, positionMs: Long): Boolean {
+        val play = remoteController.playUriAtPosition(uri, positionMs)
+        if (play.isFailure) {
+            CrashReporter.log("Handover: cue failed (${play.exceptionOrNull()?.message}); load after the gap")
+            return false
+        }
+        return gapControl.pauseProgramme()
+    }
+
+    /**
+     * Records the song that is ending inside a break: lastSongTitle/Artist and an 8 s handover line.
+     * Called before the engine moves to the next song or back to talk; idempotent within one move.
+     */
+    private fun noteSongEnded(station: StationEntity) {
+        val st = _state.value
+        val (title, artist) = lastSongOf(st, modeBeforePause, station.playlistName) ?: return
+        handoverLineExpiresAtMs = clock() + HANDOVER_LINE_MS
+        _state.value = st.copy(
+            lastSongTitle = title,
+            lastSongArtist = artist.ifBlank { null },
+            handoverLine = handoverLineText(title, artist)
+        )
+    }
+
+    /**
+     * Sign-on at tune-in: the power-on blip is fired (not waited for: 0 ms added before the
+     * programme). The TUNE_IN voice line is skipped; the station ID is made due at the first
+     * handover instead, and the time check is held back so that handover carries the ID.
+     */
+    private fun signOn() {
+        lastIdAtMs = LONG_AGO_MS
+        lastTimeCheckAtMs = clock()
+        handoverLineExpiresAtMs = 0L
+        gapSkip.clear()
+        resumeInto = null
+        signOnFxJob?.cancel()
+        val gate = fx.gate(audioFader.userVolume())
+        signOnFxJob = scope.launch { fx.powerOn(gate) }
+        startPips()
+    }
+
+    /** One hourly-pips coroutine per broadcast; a new station does not start a second one. */
+    private fun startPips() {
+        if (pipsJob?.isActive == true) return
+        pipsJob = scope.launch {
+            while (isActive) {
+                // Short chunks re-read the wall clock: delay() does not count deep sleep
+                delay(pipsWaitMs(localTime()))
+                if (!pipsDueAt(localTime())) continue  // early, or woke too late: wait again
+                if (shouldPlayPips(_state.value, audioFader.inTransition)) {
+                    fx.pips(fx.gate(audioFader.userVolume()))
+                }
+                delay(PIPS_REARM_MS)
+            }
+        }
+    }
+
+    private fun stopPips() {
+        pipsJob?.cancel()
+        pipsJob = null
+    }
+
     private fun startMonitorLoop() {
         monitorJob?.cancel()
         monitorJob = scope.launch {
@@ -472,6 +739,9 @@ class RadioEngine(
     }
 
     private suspend fun monitorTick() {
+        if (_state.value.handoverLine != null && clock() >= handoverLineExpiresAtMs) {
+            _state.value = _state.value.copy(handoverLine = null)
+        }
         val st = _state.value
         val station = st.activeStation ?: return
         val snap = remoteController.playerSnapshot.value
@@ -510,7 +780,7 @@ class RadioEngine(
             RadioMode.MUSIC -> monitorMusic(st, station, snap)
 
             RadioMode.PAUSED -> {
-                // M2: resumed from Spotify / headphones / lock screen instead of from KUNT FM
+                // M2: resumed from Spotify / headphones / lock screen instead of from KBEL FM
                 if (snap.isPaused) return
                 if (SystemClock.elapsedRealtime() - pausedAtElapsedMs < PAUSE_SETTLE_MS) return
                 val ours = when (modeBeforePause) {
@@ -524,6 +794,7 @@ class RadioEngine(
                 }
                 if (ours) {
                     CrashReporter.log("Detected external resume while PAUSED")
+                    resumeInto = null
                     _state.value = st.copy(
                         mode = modeBeforePause,
                         isPaused = false,
@@ -562,9 +833,10 @@ class RadioEngine(
                 if (nextIdx > st.totalSongsInBreak) {
                     returnToTalk(station)
                 } else {
+                    noteSongEnded(station)
                     nativeObservedTrackUri = snap.trackUri
                     currentSongStartedElapsedMs = SystemClock.elapsedRealtime()
-                    _state.value = st.copy(
+                    _state.value = _state.value.copy(
                         nowPlayingTitle = snap.trackName.ifBlank { station.playlistName },
                         nowPlayingSubtitle = snap.artistName.ifBlank { "Shuffled playlist" },
                         currentPositionMs = snap.estimatedPositionMs(),
@@ -606,13 +878,65 @@ class RadioEngine(
             (st.mode == RadioMode.PODCAST || st.mode == RadioMode.MUSIC || st.mode == RadioMode.PAUSED)
     }
 
+    /**
+     * Replaces the pacing fields of the active station in memory when it is [stationId], on the
+     * engine thread without cancelling anything: the running broadcast uses the new pacing from its
+     * next segment / break, and later writes of the station (episode advance) keep it.
+     */
+    fun updateActivePacing(
+        stationId: Long, minPod: Int, maxPod: Int, minSongs: Int, maxSongs: Int, rewindSec: Int, smartChapters: Boolean
+    ) {
+        scope.launch {
+            val st = _state.value
+            val station = st.activeStation ?: return@launch
+            if (station.id != stationId) return@launch
+            val updated = station.copy(
+                minPodcastMinutes = minPod,
+                maxPodcastMinutes = maxPod,
+                minSongsPerBreak = minSongs,
+                maxSongsPerBreak = maxSongs,
+                rewindSeconds = rewindSec,
+                useSmartChapters = smartChapters
+            )
+            pacingOverride = updated
+            _state.value = st.copy(activeStation = updated)
+        }
+    }
+
+    /** Pacing set while on air; actions carry older station copies, so segment entry points re-apply it. */
+    private var pacingOverride: StationEntity? = null
+
+    private fun withPacing(s: StationEntity): StationEntity {
+        val o = pacingOverride?.takeIf { it.id == s.id } ?: return s
+        return s.copy(
+            minPodcastMinutes = o.minPodcastMinutes,
+            maxPodcastMinutes = o.maxPodcastMinutes,
+            minSongsPerBreak = o.minSongsPerBreak,
+            maxSongsPerBreak = o.maxSongsPerBreak,
+            rewindSeconds = o.rewindSeconds,
+            useSmartChapters = o.useSmartChapters
+        )
+    }
+
     fun togglePlayPause() {
         // Don't cancel a station that is still LOADING (or idle/error) for a no-op
         if (!acceptsTransportAction()) return
         runAction {
             val st = _state.value
             if (st.activeStation == null) return@runAction
-            if (st.mode == RadioMode.PAUSED || st.isPaused) {
+            if (st.mode == RadioMode.PAUSED && resumeInto != null) {
+                // This pause interrupted a handover gap: finish that handover (direct, no gap)
+                // instead of resuming the tail of the programme it was leaving.
+                val target = resumeInto ?: return@runAction
+                resumeInto = null
+                val station = st.activeStation
+                gapSkip.interrupted(target)
+                when (target) {
+                    Handover.TO_MUSIC -> enterMusicBreak(station)
+                    Handover.TO_TALK -> returnToTalk(station)
+                    Handover.TUNE_IN -> Unit
+                }
+            } else if (st.mode == RadioMode.PAUSED || st.isPaused) {
                 val res = remoteController.resume()
                 if (res.isSuccess) {
                     _state.value = _state.value.copy(
@@ -622,20 +946,54 @@ class RadioEngine(
                     )
                 }
             } else if (st.isOnAir) {
-                modeBeforePause = st.mode
-                if (st.mode == RadioMode.PODCAST) {
-                    stationDao.updateProgress(st.activeStation.id, savedPodcastPosMs)
-                }
-                val res = remoteController.pause()
-                if (res.isSuccess) {
-                    pausedAtElapsedMs = SystemClock.elapsedRealtime()
-                    _state.value = _state.value.copy(
-                        mode = RadioMode.PAUSED,
-                        isPaused = true,
-                        statusMessage = "Broadcast paused"
-                    )
-                }
+                pauseOnAir(st, st.activeStation)
             }
+        }
+    }
+
+    /** The pause branch of [togglePlayPause] (also used by [pauseForAudioBecomingNoisy]). */
+    private suspend fun pauseOnAir(st: RadioUiState, station: StationEntity) {
+        modeBeforePause = st.mode
+        // Set when this action just interrupted a handover gap (see GapControl.handoverEnded)
+        resumeInto = gapSkip.pending
+        // A pips clip already playing stops with the programme
+        fx.stopAll()
+        if (st.mode == RadioMode.PODCAST) {
+            stationDao.updateProgress(station.id, savedPodcastPosMs)
+        }
+        val res = remoteController.pause()
+        if (res.isSuccess) {
+            pausedAtElapsedMs = SystemClock.elapsedRealtime()
+            _state.value = _state.value.copy(
+                mode = RadioMode.PAUSED,
+                isPaused = true,
+                pausedFrom = modeBeforePause,
+                statusMessage = "Broadcast paused"
+            )
+        }
+    }
+
+    /**
+     * Headphones unplugged (ACTION_AUDIO_BECOMING_NOISY): pause through the same action as the
+     * Pause button, never resume. Before the running action or monitor (a handover in flight) is cancelled, the
+     * fader forgets its saved level without writing it, so neither the cancelled action's
+     * `finally { restoreImmediately() }` nor anything after it puts the headphone level on the
+     * loudspeaker; the cancel is issued in the same engine-thread step, so the old job runs no
+     * further code but its finally blocks.
+     */
+    fun pauseForAudioBecomingNoisy() {
+        if (!acceptsTransportAction()) return
+        if (_state.value.mode == RadioMode.PAUSED || _state.value.isPaused) return
+        runAction(beforeCancel = {
+            audioFader.forgetSavedLevel()
+            // A handover runs in the action job or inline in the monitor loop: cancel both now
+            // (runAction then joins them as usual).
+            actionJob?.cancel()
+            monitorJob?.cancel()
+        }) {
+            val st = _state.value
+            val station = st.activeStation ?: return@runAction
+            if (st.isOnAir && !st.isPaused) pauseOnAir(st, station)
         }
     }
 
@@ -644,6 +1002,10 @@ class RadioEngine(
         runAction {
             val st = _state.value
             val station = st.activeStation ?: return@runAction
+            // Switch while paused after a Pause interrupted a gap: its target is the same
+            // handover, so finish it direct (no second gap).
+            resumeInto?.let { gapSkip.interrupted(it) }
+            resumeInto = null
             when (st.mode) {
                 RadioMode.PODCAST -> {
                     savedPodcastPosMs = st.currentPositionMs
@@ -674,13 +1036,33 @@ class RadioEngine(
 
     fun stopBroadcast() {
         runAction(restartMonitor = false) {
+            // Any handover was cancelled by runAction (its effects stopped, volume restored)
+            stopPips()
+            signOnFxJob?.cancel()
+            fx.stopAll()
+            gapSkip.clear()
+            resumeInto = null
             audioFader.restoreImmediately()
-            val station = _state.value.activeStation
-            if (station != null && savedPodcastPosMs > 0L) {
-                stationDao.updateProgress(station.id, savedPodcastPosMs)
+            val st = _state.value
+            val wasActive = st.mode != RadioMode.IDLE
+            val station = st.activeStation
+            try {
+                // Sign-off: a short fade of a programme that is actually playing, then pause
+                if (st.isOnAir && !remoteController.playerSnapshot.value.isPaused) {
+                    audioFader.fadeOut(durationMs = SIGN_OFF_FADE_MS)
+                }
+                if (station != null && savedPodcastPosMs > 0L) {
+                    stationDao.updateProgress(station.id, savedPodcastPosMs)
+                }
+                restoreShuffleIfNeeded()
+                remoteController.pause()
+            } finally {
+                // Volume back (Spotify is paused now) before the blip, so the blip is audible
+                audioFader.restoreImmediately()
             }
-            restoreShuffleIfNeeded()
-            remoteController.pause()
+            // Sign-off blip, at the user's volume. RadioFx is an app singleton and is never
+            // released on stop, so nothing cuts the 350 ms clip short.
+            if (station != null && wasActive) fx.powerOff(fx.gate(audioFader.userVolume()))
             episodeFinished = false
             _state.value = RadioUiState(
                 activeStation = station?.copy(lastPodcastPositionMs = savedPodcastPosMs),

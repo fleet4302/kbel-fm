@@ -26,18 +26,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,18 +40,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kuntradio.app.radio.RadioMode
+import com.kuntradio.app.ui.AppRoot
 import com.kuntradio.app.ui.KuntRadioViewModel
 import com.kuntradio.app.ui.UiEvent
 import com.kuntradio.app.ui.components.Ps3WaveBackground
@@ -67,7 +61,6 @@ import com.kuntradio.app.ui.intro.IntroFeedback
 import com.kuntradio.app.ui.intro.introActionFor
 import com.kuntradio.app.ui.intro.shouldPlayIntroSound
 import com.kuntradio.app.ui.screens.ConnectScreen
-import com.kuntradio.app.ui.screens.XmbHomeScreen
 import com.kuntradio.app.ui.theme.KuntRadioTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -131,6 +124,9 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
     val selectedTheme by viewModel.selectedTheme.collectAsStateWithLifecycle()
     val acceleratedCycle by viewModel.acceleratedCycle.collectAsStateWithLifecycle()
     val introFeedbackEnabled by viewModel.introFeedbackEnabled.collectAsStateWithLifecycle()
+    val djVoiceEnabled by viewModel.djVoiceEnabled.collectAsStateWithLifecycle()
+    val sweepersEnabled by viewModel.sweepersEnabled.collectAsStateWithLifecycle()
+    val hourlySignalEnabled by viewModel.hourlySignalEnabled.collectAsStateWithLifecycle()
 
     var showConnectOverlay by rememberSaveable { mutableStateOf(false) }
     var dialSignal by rememberSaveable { mutableIntStateOf(0) }
@@ -156,13 +152,12 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
     }
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
 
-    // Centre and size (dp) of the top-left corner logo the boombox shrinks onto
+    // Centre and visible size (dp) of the flat mark in the home top bar, where the boombox shrinks onto:
+    // x = 20 dp margin + 14 (centre of the 28 dp slot); y = status bar + 8 dp padding + 24 (half the
+    // 48 dp bar); size = the glyph's visible 24 dp (the web intro scales the radio's longest side to it).
     val density = LocalDensity.current
     val statusBarTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp().value }
-    val introLandingDp = Triple(31f, statusBarTopDp + 32f, 26f)
-
-    // M3: Back closes Settings instead of the whole app
-    BackHandler(enabled = showConnectOverlay) { showConnectOverlay = false }
+    val introLandingDp = Triple(34f, statusBarTopDp + 32f, 24f)
 
     LaunchedEffect(Unit) {
         introStarted = true
@@ -250,39 +245,21 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
         AnimatedVisibility(
             visible = !introVisible,
             enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(150))
+            exit = fadeOut(tween(150)),
+            // M5: hidden from TalkBack while Settings covers it
+            modifier = if (showConnectOverlay) Modifier.clearAndSetSemantics {} else Modifier
         ) {
-            XmbHomeScreen(
+            AppRoot(
+                viewModel = viewModel,
                 radioState = radioState,
                 stations = stations,
                 libraryState = libraryState,
                 isLoggedIn = authState.isLoggedIn,
                 selectedTheme = selectedTheme,
-                onDialChanged = { delta ->
+                onOpenSettings = { showConnectOverlay = true },
+                onDialStep = { delta ->
                     dialSignal = if (delta >= 0) (dialSignal.absoluteValue() + 1) else -(dialSignal.absoluteValue() + 1)
-                },
-                onLoadEpisodes = viewModel::loadEpisodesForShow,
-                onRefreshLibrary = viewModel::refreshProfileAndLibrary,
-                onTuneChannel = { idx, show, ep, pl, minPod, maxPod, minS, maxS, rew, smart, start ->
-                    viewModel.saveAndTuneChannel(
-                        showIndex = idx,
-                        show = show,
-                        episode = ep,
-                        playlist = pl,
-                        minPodcastMin = minPod,
-                        maxPodcastMin = maxPod,
-                        minSongs = minS,
-                        maxSongs = maxS,
-                        rewindSeconds = rew,
-                        useSmartChapters = smart,
-                        startPlaying = start
-                    )
-                },
-                onTogglePlayPause = viewModel::togglePlayPause,
-                onSwitchNow = viewModel::switchNow,
-                onSkipSong = viewModel::skipSong,
-                onStop = viewModel::stopBroadcast,
-                onOpenConnect = { showConnectOverlay = true }
+                }
             )
         }
 
@@ -310,28 +287,31 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
             exit = fadeOut(tween(150)) +
                 slideOutVertically(tween(150)) { it / 20 }
         ) {
+            // M3: Back closes Settings instead of the whole app. Registered while Settings is shown,
+            // so it outranks the player's Back handler when Settings was opened from the player.
+            BackHandler(enabled = showConnectOverlay) { showConnectOverlay = false }
+            // F3: why radio sounds are silent (ringer / media volume), read on open and on resume.
+            var radioSoundsHint by remember { mutableStateOf(viewModel.currentRadioSoundsHint()) }
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { radioSoundsHint = viewModel.currentRadioSoundsHint() }
+            // M5: a layer under Settings takes every touch its own controls do not, so nothing
+            // reaches the home screen / player underneath (a sibling, so Settings' own gestures are untouched).
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    }
+            )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xF50A0D0B))
+                    // Opaque (Settings' own #0D0F13); the screen draws its own top bar.
+                    .background(Color(0xFF0D0F13))
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(modifier = Modifier.weight(1f))
-                    IconButton(onClick = { showConnectOverlay = false }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close Settings",
-                            tint = Color.White
-                        )
-                    }
-                }
                 ConnectScreen(
                     authState = authState,
                     remoteState = remoteState,
@@ -339,7 +319,13 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     selectedTheme = selectedTheme,
                     acceleratedCycle = acceleratedCycle,
                     introFeedbackEnabled = introFeedbackEnabled,
+                    djVoiceEnabled = djVoiceEnabled,
+                    sweepersEnabled = sweepersEnabled,
+                    hourlySignalEnabled = hourlySignalEnabled,
+                    radioSoundsHint = radioSoundsHint,
+                    radioError = radioState.statusMessage.takeIf { radioState.mode == RadioMode.ERROR },
                     sha1Fingerprint = viewModel.sha1Fingerprint,
+                    onBack = { showConnectOverlay = false },
                     onSaveClientId = viewModel::saveClientId,
                     onStartLogin = { viewModel.startSpotifyLogin(context) },
                     onLogout = viewModel::logoutSpotify,
@@ -350,6 +336,9 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     onSelectTheme = viewModel::selectTheme,
                     onSetAcceleratedCycle = viewModel::setAcceleratedCycle,
                     onSetIntroFeedbackEnabled = viewModel::setIntroFeedbackEnabled,
+                    onSetDjVoiceEnabled = viewModel::setDjVoiceEnabled,
+                    onSetSweepersEnabled = viewModel::setSweepersEnabled,
+                    onSetHourlySignalEnabled = viewModel::setHourlySignalEnabled,
                     onCopied = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
                 )
             }

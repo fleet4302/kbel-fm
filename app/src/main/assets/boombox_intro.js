@@ -1,4 +1,4 @@
-// KUNT FM startup intro: a glossy boombox whose display lights K-U-N-T-F-M over 3.0 s,
+// KBEL FM startup intro: a glossy boombox whose display lights K-B-E-L-F-M over 3.0 s,
 // then shrinks into the top-left landing spot. Plain <script> (window.KuntBoomboxIntro)
 // or Node require (pure timeline functions only). Nothing touches window/THREE at load time.
 (function (root, factory) {
@@ -60,7 +60,7 @@
 
   // ---- Scene part (browser only) ----------------------------------------------------------
 
-  const LETTER_NODES = ["Letter_K", "Letter_U", "Letter_N", "Letter_T", "Letter_F", "Letter_M"];
+  const LETTER_NODES = ["Letter_K", "Letter_B", "Letter_E", "Letter_L", "Letter_F", "Letter_M"];
   const AMBER = 0xFFB347;
   const LETTER_PEAK = 2.4;
   const UNLIT_OPACITY = 0.15;   // unlit letters: a faint ghost on the glass

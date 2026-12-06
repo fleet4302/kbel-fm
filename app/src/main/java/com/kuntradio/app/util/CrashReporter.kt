@@ -71,7 +71,7 @@ object CrashReporter {
     fun buildDiagnosticBundle(context: Context): String {
         val crash = readCrashReport(context)
         return buildString {
-            appendLine("=== KUNT FM DIAGNOSTICS ===")
+            appendLine("=== KBEL FM DIAGNOSTICS ===")
             appendLine("App: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})")
             appendLine("Time: ${dateTimeFormat.format(Date())}")

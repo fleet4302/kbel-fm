@@ -25,6 +25,20 @@ interface StationDao {
     @Query("UPDATE stations SET lastPodcastPositionMs = :posMs, lastPlayedAtMs = :playedAt WHERE id = :stationId")
     suspend fun updateProgress(stationId: Long, posMs: Long, playedAt: Long = System.currentTimeMillis())
 
+    /** Pacing columns only, so a concurrent progress write (lastPodcastPositionMs) is never overwritten. */
+    @Query(
+        "UPDATE stations SET minPodcastMinutes = :minPod, maxPodcastMinutes = :maxPod, minSongsPerBreak = :minSongs, " +
+            "maxSongsPerBreak = :maxSongs, rewindSeconds = :rewindSec, useSmartChapters = :smartChapters WHERE id = :stationId"
+    )
+    suspend fun updatePacing(stationId: Long, minPod: Int, maxPod: Int, minSongs: Int, maxSongs: Int, rewindSec: Int, smartChapters: Boolean)
+
+    /** Playlist columns (and the call sign made from it) only; used by station options for a station not on air. */
+    @Query(
+        "UPDATE stations SET name = :callSign, playlistId = :playlistId, playlistUri = :playlistUri, " +
+            "playlistName = :playlistName, playlistImageUrl = :playlistImageUrl WHERE id = :stationId"
+    )
+    suspend fun updatePlaylist(stationId: Long, callSign: String, playlistId: String, playlistUri: String, playlistName: String, playlistImageUrl: String?)
+
     @Delete
     suspend fun delete(station: StationEntity)
 }

@@ -6,6 +6,9 @@ import com.kuntradio.app.data.SettingsStore
 import com.kuntradio.app.radio.AudioFader
 import com.kuntradio.app.radio.ChapterResolver
 import com.kuntradio.app.radio.RadioEngine
+import com.kuntradio.app.radio.fx.AppEngineFx
+import com.kuntradio.app.radio.fx.DjVoice
+import com.kuntradio.app.radio.fx.RadioFx
 import com.kuntradio.app.spotify.SpotifyAuthManager
 import com.kuntradio.app.spotify.SpotifyRemoteController
 import com.kuntradio.app.spotify.SpotifyWebApi
@@ -33,6 +36,15 @@ class KuntRadioApp : Application() {
         private set
     lateinit var radioEngine: RadioEngine
         private set
+    /** Station sound effects (sweepers, static, tick, power, pips); clips preload here. */
+    lateinit var radioFx: RadioFx
+        private set
+    /** Synthesized DJ voice; its TextToSpeech engine starts lazily on warmUp(). */
+    lateinit var djVoice: DjVoice
+        private set
+    /** The engine's sound seam; the UI builds its FxGate from it too (dial static and ticks). */
+    lateinit var engineFx: AppEngineFx
+        private set
 
     /** One shared HTTP client (connection pool + thread pool) for Spotify, chapters and updates. */
     val httpClient: OkHttpClient by lazy {
@@ -58,12 +70,16 @@ class KuntRadioApp : Application() {
         audioFader.recoverAfterProcessDeath()
         appUpdater = AppUpdater(this, httpClient)
         settingsStore = SettingsStore(this)
+        radioFx = RadioFx(this)
+        djVoice = DjVoice(this)
+        engineFx = AppEngineFx(this, radioFx, djVoice, settingsStore)
         radioEngine = RadioEngine(
             webApi = webApi,
             remoteController = remoteController,
             chapterResolver = chapterResolver,
             stationDao = database.stationDao(),
-            audioFader = audioFader
+            audioFader = audioFader,
+            fx = engineFx
         )
     }
 }

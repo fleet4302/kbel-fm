@@ -5,8 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -15,6 +18,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.kuntradio.app.KuntRadioApp
 import com.kuntradio.app.MainActivity
+import com.kuntradio.app.radio.fx.notificationContent
+import com.kuntradio.app.radio.fx.notificationTitle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,6 +59,39 @@ class RadioPlaybackService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var stateJob: Job? = null
 
+    /**
+     * Headphones unplugged / Bluetooth audio lost: pause (never resume) so the programme or a
+     * handover in flight does not carry on out of the loudspeaker. Registered while the service is
+     * on air (from ACTION_START until onDestroy). A system broadcast, so no permission is needed.
+     */
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                app.radioEngine.pauseForAudioBecomingNoisy()
+            }
+        }
+    }
+    private var noisyRegistered = false
+
+    private fun registerNoisyReceiver() {
+        if (noisyRegistered) return
+        val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        noisyRegistered = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // The system still delivers its own protected broadcasts to a not-exported receiver
+                registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(noisyReceiver, filter)
+            }
+        }.isSuccess
+    }
+
+    private fun unregisterNoisyReceiver() {
+        if (!noisyRegistered) return
+        noisyRegistered = false
+        runCatching { unregisterReceiver(noisyReceiver) }
+    }
+
     private val app get() = application as KuntRadioApp
 
     override fun onCreate() {
@@ -79,6 +117,10 @@ class RadioPlaybackService : Service() {
                     // Continue playback even if system restricts foreground promotion
                 }
                 observeEngineState()
+                registerNoisyReceiver()
+                // Start the DJ's TextToSpeech engine now, off the critical path, so the first
+                // handover's speak() finds it ready within its 300 ms limit.
+                serviceScope.launch { runCatching { app.djVoice.warmUp() } }
                 if (stationId > 0L) {
                     serviceScope.launch(Dispatchers.IO) {
                         val station = runCatching { app.database.stationDao().getById(stationId) }.getOrNull()
@@ -108,7 +150,10 @@ class RadioPlaybackService : Service() {
         val title: String,
         val subtitle: String,
         val breakLabel: String,
-        val frequency: String?
+        val frequency: String?,
+        val callSign: String?,
+        val showName: String?,
+        val inBreak: Boolean
     )
 
     private fun observeEngineState() {
@@ -123,7 +168,10 @@ class RadioPlaybackService : Service() {
                         title = s.nowPlayingTitle,
                         subtitle = s.nowPlayingSubtitle,
                         breakLabel = s.breakReasonLabel,
-                        frequency = s.activeStation?.frequencyLabel
+                        frequency = s.activeStation?.frequencyLabel,
+                        callSign = s.activeStation?.name,
+                        showName = s.activeStation?.showName,
+                        inBreak = s.totalSongsInBreak > 0
                     )
                 }
                 .distinctUntilChanged { a, b -> a.second == b.second }
@@ -180,16 +228,20 @@ class RadioPlaybackService : Service() {
             RadioMode.ERROR -> "SIGNAL LOST"
             RadioMode.IDLE -> "STANDBY"
         }
-        val freq = state.activeStation?.frequencyLabel ?: "FM"
-        val title = "$freq · $modeTag"
-        val content = "${state.nowPlayingTitle} — ${state.nowPlayingSubtitle}"
+        // Car-radio style: "88.5 CBNB" / "<show> · <episode or song>"; the mode moves to the subtext
+        val station = state.activeStation
+        val title = station?.let { notificationTitle(it.frequencyLabel, it.name) }
+            ?.ifBlank { null } ?: "KBEL FM"
+        val content = notificationContent(state, station?.showName.orEmpty())
+            .ifBlank { state.nowPlayingSubtitle }
+        val subText = listOf(modeTag, state.breakReasonLabel).filter { it.isNotBlank() }.joinToString(" · ")
         val pauseLabel = if (state.isPaused || state.mode == RadioMode.PAUSED) "Resume" else "Pause"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
             .setContentText(content)
-            .setSubText(state.breakReasonLabel.ifBlank { "KUNT RADIO" })
+            .setSubText(subText)
             .setContentIntent(openAppIntent)
             .setOngoing(state.isOnAir || state.mode == RadioMode.LOADING)
             .setOnlyAlertOnce(true)
@@ -204,7 +256,7 @@ class RadioPlaybackService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "KUNT RADIO On-Air Broadcast",
+                "KBEL FM On-Air Broadcast",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Keeps your live podcast + music radio session active in the background."
@@ -218,6 +270,7 @@ class RadioPlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        unregisterNoisyReceiver()
         serviceScope.cancel()
         super.onDestroy()
     }

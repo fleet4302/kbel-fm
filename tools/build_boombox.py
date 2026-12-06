@@ -1,4 +1,4 @@
-"""Build the KUNT FM startup-intro boombox procedurally and export it as GLB.
+"""Build the KBEL FM startup-intro boombox procedurally and export it as GLB.
 
 Run either way:
     blender --background --python tools/build_boombox.py -- <font.ttf> <out.glb>
@@ -36,7 +36,8 @@ GLASS_FRONT_Y = FRONT_Y - GLASS_T
 BEZEL = 0.026                            # brass frame width around the glass
 BEZEL_T = 0.02
 
-LETTERS = "KUNTFM"
+LETTERS = "KBELFM"
+WORD_SPLIT = 4                           # word gap goes before LETTERS[WORD_SPLIT] ("KBEL" | "FM")
 LETTER_PROUD = 0.004                     # letter front face sits this far in front of the glass
 LETTER_FILL = 0.86                       # word width as a fraction of the display width
 LETTER_MAX_HEIGHT = 0.13                 # cap height limit on the display
@@ -403,7 +404,7 @@ def build_letters(root, font_path, materials):
 
     cap = max(max(v.co.y for v in m.vertices) - min(v.co.y for v in m.vertices) for m in meshes)
     raw_widths = [max(v.co.x for v in m.vertices) - min(v.co.x for v in m.vertices) for m in meshes]
-    gaps = [WORD_GAP if a == "T" and b == "F" else LETTER_GAP for a, b in zip(LETTERS, LETTERS[1:])]
+    gaps = [WORD_GAP if i + 1 == WORD_SPLIT else LETTER_GAP for i in range(len(LETTERS) - 1)]
     # Fit the word to the display width, never taller than the cap-height limit.
     s = min(LETTER_MAX_HEIGHT / cap, (DISPLAY_W * LETTER_FILL - sum(gaps)) / sum(raw_widths))
     height = cap * s

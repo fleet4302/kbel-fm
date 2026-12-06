@@ -1,0 +1,6 @@
+# Resources referenced by the sources that exist only on the owner's PC
+# (the sandbox checkout has a partial res/). Format: type/name
+font/plus_jakarta_bold
+font/plus_jakarta_medium
+font/plus_jakarta_regular
+font/plus_jakarta_semibold

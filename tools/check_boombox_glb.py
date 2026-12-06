@@ -1,4 +1,4 @@
-"""Check the KUNT FM boombox GLB against the startup-intro budget and shared names.
+"""Check the KBEL FM boombox GLB against the startup-intro budget and shared names.
 
 Usage: python tools/check_boombox_glb.py <file.glb>
 Exits 0 and prints "OK tris=<n> bytes=<n>" when every check passes; otherwise
@@ -11,7 +11,7 @@ import sys
 
 MAX_BYTES = 400_000
 MAX_TRIS = 25_000
-LETTER_NODES = ["Letter_K", "Letter_U", "Letter_N", "Letter_T", "Letter_F", "Letter_M"]
+LETTER_NODES = ["Letter_K", "Letter_B", "Letter_E", "Letter_L", "Letter_F", "Letter_M"]
 REQUIRED_NODES = ["Boombox", "Body", "GrilleL", "GrilleR", "Handle", "KnobTune", "KnobVol",
                   "Antenna", "Display"] + LETTER_NODES
 REQUIRED_MATERIALS = ["Walnut", "Cream", "Brass", "Glass", "LetterAmber"]

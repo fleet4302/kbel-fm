@@ -1,0 +1,132 @@
+package com.kuntradio.app.ui.screens.sheets
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.kuntradio.app.spotify.SpotifyPlaylist
+import com.kuntradio.app.ui.design.Kf
+import com.kuntradio.app.ui.generateRadioCallSign
+
+private val PlaylistArtSize = 48.dp
+private val PlaylistArtShape = RoundedCornerShape(8.dp)
+
+/**
+ * Second line of a playlist row, as today: "42 tracks" (or "Shuffled" when the count is unknown),
+ * then the call sign the station would get with this playlist when [showName] is known.
+ */
+internal fun playlistMetaLine(pl: SpotifyPlaylist, showName: String?): String {
+    val count = if (pl.trackCount > 0) "${pl.trackCount} tracks" else "Shuffled"
+    return if (showName == null) count else "$count · ${generateRadioCallSign(showName, pl.name)}"
+}
+
+/**
+ * Playlist picker. [onPick] is called with the chosen playlist, then the sheet hides itself and calls
+ * [onDismiss]. [showName] (the focused show) enables today's call-sign preview on each row.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlaylistSheet(
+    playlists: List<SpotifyPlaylist>,
+    currentPlaylistId: String?,
+    accent: Color,
+    onPick: (SpotifyPlaylist) -> Unit,
+    onDismiss: () -> Unit,
+    showName: String? = null,
+    title: String = "Pair a playlist"
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val latch = remember { PickLatch() }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialListIndex(playlists, currentPlaylistId) { it.id })
+
+    KfSheet(title = title, sheetState = sheetState, onDismiss = onDismiss) {
+        if (playlists.isEmpty()) {
+            SheetMessage("No playlists found", accent)
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .selectableGroup()
+            ) {
+                itemsIndexed(playlists, key = { _, pl -> pl.id }) { i, pl ->
+                    ChoiceRow(
+                        selected = pl.id == currentPlaylistId,
+                        accent = accent,
+                        onClick = {
+                            pickThenHide(latch, scope, sheetState, onDismiss) { onPick(pl) }
+                        },
+                        leading = { PlaylistArt(pl.imageUrl) }
+                    ) {
+                        Text(
+                            text = pl.name,
+                            style = Kf.Type.Body15,
+                            color = Kf.Ink100,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = playlistMetaLine(pl, showName),
+                            style = Kf.Type.Caption12,
+                            color = Kf.Ink64,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (i < playlists.lastIndex) RowSeparator()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistArt(imageUrl: String?) {
+    val context = LocalContext.current
+    Box(
+        Modifier
+            .size(PlaylistArtSize)
+            .clip(PlaylistArtShape)
+            .background(ArtPlaceholder),
+        contentAlignment = Alignment.Center
+    ) {
+        if (imageUrl.isNullOrBlank()) {
+            Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = Kf.Ink40)
+        } else {
+            val request = remember(imageUrl) { ImageRequest.Builder(context).data(imageUrl).crossfade(true).build() }
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}

@@ -65,15 +65,22 @@ class AppUpdater(
     companion object {
         private const val PREFS_NAME = "kunt_fm_prefs"
         private const val KEY_GITHUB_REPO = "github_repo"
-        const val DEFAULT_GITHUB_REPO = "fleet4302/kunt-fm"
+        const val DEFAULT_GITHUB_REPO = "fleet4302/kbel-fm"
+        /** The repo's name before the KBEL FM rename (v3.5.0); GitHub redirects it, but we store the new one. */
+        const val LEGACY_GITHUB_REPO = "fleet4302/kunt-fm"
+
+        /** Stored release source → the one to use: blank or the pre-rename default becomes the current default. */
+        fun resolveGithubRepo(stored: String?): String {
+            val s = stored?.trim().orEmpty()
+            return if (s.isBlank() || s.equals(LEGACY_GITHUB_REPO, ignoreCase = true)) DEFAULT_GITHUB_REPO else s
+        }
     }
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _updateState = MutableStateFlow(
         UpdateUiState(
-            githubRepo = prefs.getString(KEY_GITHUB_REPO, DEFAULT_GITHUB_REPO)
-                ?.ifBlank { DEFAULT_GITHUB_REPO } ?: DEFAULT_GITHUB_REPO
+            githubRepo = resolveGithubRepo(prefs.getString(KEY_GITHUB_REPO, null))
         )
     )
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()

@@ -25,7 +25,6 @@ object RadioTokens {
     val ChassisObsidian = Color(0xFF090D0A)
     val DeckCharcoal = Color(0xFF111713)
     val PanelWalnut = Color(0xFF18201B)
-    val PanelElevated = Color(0xFF212C25)
     val HairlineBrass = Color(0xFF2D3A31)
 
     // Warm 70s Golden-Hour Amber & Forest Emerald Accents
@@ -33,14 +32,12 @@ object RadioTokens {
     val TubeAmberBright = Color(0xFFF4C152)
     val AmberDim = Color(0xFF3A2A12)
     val OnAirCrimson = Color(0xFFEF4444)
-    val OnAirCrimsonDim = Color(0xFF3A1616)
     val PhosphorMint = Color(0xFF4ADE80)
     val PhosphorMintDim = Color(0xFF133321)
 
     // Warm Cream & Soft Sage Typography Inks
     val CreamInk = Color(0xFFF5F2EB)
     val ParchmentMuted = Color(0xFFAAB5AC)
-    val DimSteel = Color(0xFF7B877E)
 }
 
 private val KuntRadioColorScheme = darkColorScheme(
