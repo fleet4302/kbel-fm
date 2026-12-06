@@ -169,7 +169,7 @@ internal fun CoverArt(imageUrl: String?, modifier: Modifier = Modifier) {
 /**
  * Whether the centred cover must be reported to the caller: only after the user's own motion,
  * and whenever it differs from the index the caller last held (which a programmatic move such as
- * scan may already have changed, even if the cover under the finger never changed).
+ * a retune may already have changed, even if the cover under the finger never changed).
  */
 internal fun shouldReportCentre(centre: Int, reported: Int, userMotion: Boolean): Boolean =
     userMotion && centre != reported
@@ -251,7 +251,7 @@ fun CoverFlow(
     LaunchedEffect(lastIndex) {
         if (pos.floatValue > lastIndex) pos.floatValue = lastIndex.toFloat()
     }
-    // Detents from the user's own motion: haptic + report. Programmatic moves (scan) are not
+    // Detents from the user's own motion: haptic + report. Programmatic moves (retune, restore) are not
     // reported back; the caller already owns that index.
     LaunchedEffect(lastIndex) {
         snapshotFlow { centre }.collect { index ->
@@ -262,7 +262,7 @@ fun CoverFlow(
             }
         }
     }
-    // The caller moved the centre (scan, restore): follow it unless the user is moving.
+    // The caller moved the centre (retune, restore): follow it unless the user is moving.
     LaunchedEffect(centredIndex, lastIndex) {
         motion.reported = centredIndex
         val target = centredIndex.coerceIn(0, lastIndex)

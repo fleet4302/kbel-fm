@@ -169,6 +169,25 @@ fun pipsDueAt(now: java.time.LocalTime): Boolean = msIntoHour(now) < PIPS_LATE_T
 fun shouldPlayPips(state: RadioUiState, volumeInTransition: Boolean): Boolean =
     state.isOnAir && !state.isPaused && !state.isHandover && !volumeInTransition
 
+/**
+ * [state] with one more talk <-> music hand-off at [nowMs]. The engine applies it in the same state
+ * update that flips the mode, so the background's handover pulse lands on the real moment.
+ */
+fun markHandover(state: RadioUiState, nowMs: Long): RadioUiState =
+    state.copy(handoverCount = state.handoverCount + 1, handoverAtMs = nowMs)
+
+/** A hand-off older than this when the UI first sees it (the app was in the background) gets no pulse. */
+const val HANDOVER_PULSE_MAX_AGE_MS = 3_000L
+
+/**
+ * True when the background page should get `handoverPulse()` for hand-off number [count]: the page
+ * is ready, the count is past the last one handled ([lastHandled]) and the hand-off is fresh
+ * ([atMs] on the same clock as [nowMs]). The caller marks [count] handled either way, so a hand-off
+ * seen before the page was ready is dropped, not replayed later.
+ */
+fun handoverPulseDue(count: Int, lastHandled: Int, atMs: Long, nowMs: Long, pageReady: Boolean): Boolean =
+    pageReady && count > lastHandled && nowMs - atMs <= HANDOVER_PULSE_MAX_AGE_MS
+
 /** How long "That was ..." stays on the display. */
 const val HANDOVER_LINE_MS = 8_000L
 

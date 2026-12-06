@@ -156,7 +156,7 @@ internal fun releaseOutcome(landed: Int?, pending: DialPending?, tunedIndex: Int
 internal enum class ExternalTune { FOLLOW, CAUGHT_UP, IGNORE }
 
 /**
- * A change of tunedIndex from outside: with nothing pending the dial follows it (scan, first show);
+ * A change of tunedIndex from outside: with nothing pending the dial follows it (cover tune-in, first show);
  * the pending station arriving means the parent caught up; any other value is stale and ignored.
  */
 internal fun externalTune(newTunedIndex: Int, pending: DialPending?): ExternalTune = when {
@@ -252,7 +252,7 @@ fun TunerDial(
         out.settleTo?.let { settleReport(it) }
     }
 
-    // tunedIndex changed from outside: follow (scan, first show), catch up, or ignore a stale value.
+    // tunedIndex changed from outside: follow (cover tune-in, first show), catch up, or ignore a stale value.
     LaunchedEffect(tunedIndex, tunedMhz) {
         when (externalTune(tunedIndex, pending.value)) {
             ExternalTune.FOLLOW ->

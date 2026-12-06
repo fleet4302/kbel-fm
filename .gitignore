@@ -9,8 +9,12 @@ local.properties
 *.keystore
 .DS_Store
 Thumbs.db
+.superpowers/
+worlds_src/node_modules/
+worlds_dev/node_modules
+worlds_dev/out/
+__pycache__/
 _qa/
 _old_apks/
 _keystore_backup/
-__pycache__/
 Claude outputs/

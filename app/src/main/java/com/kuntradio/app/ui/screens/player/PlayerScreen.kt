@@ -135,8 +135,9 @@ private val ButtonLabel = Kf.Type.Body15.copy(fontWeight = FontWeight.SemiBold)
  *   needle while dragged, then the settled station's frequency until [tunedIndex] catches up; then null.
  * - [coverStartBounds] is the home centre cover's bounds in root coordinates; the artwork flies
  *   from there into its slot (320 ms) while the rest fades up. Null: the artwork fades with the rest.
- * - Closing (down arrow or system Back) plays the reverse in 200 ms and then calls [onClose];
- *   remove the player from composition there. With system animations off both cut.
+ * - Closing (down arrow or system Back) calls [onClosing] at once, plays the reverse in 200 ms and
+ *   then calls [onClose]; remove the player from composition there. The caller fades home in from
+ *   [onClosing], so the two cross-fade. With system animations off both cut.
  */
 @Composable
 fun PlayerScreen(
@@ -155,12 +156,14 @@ fun PlayerScreen(
     onOpenEpisodes: () -> Unit,
     onOpenPlaylists: () -> Unit,
     onOpenPacing: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onClosing: () -> Unit = {}
 ) {
     val animationsOn = rememberAnimationsEnabled()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val close by rememberUpdatedState(onClose)
+    val closingStarted by rememberUpdatedState(onClosing)
 
     // 0 = closed (artwork on the home cover, content faded down), 1 = open.
     val progress = remember { Animatable(if (animationsOn) 0f else 1f) }
@@ -176,6 +179,7 @@ fun PlayerScreen(
     val requestClose: () -> Unit = {
         if (!closing) {
             closing = true
+            closingStarted()   // home starts fading in now (cross-fade, F7)
             if (!animationsOn) {
                 close()
             } else {

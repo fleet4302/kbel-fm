@@ -65,8 +65,7 @@ fun predictedFrequencyLabel(libraryIndex: Int, usedLabels: Collection<String>): 
  * Library indices in dial order. A show's frequency is its saved station's label, else the one
  * [predictedFrequencyLabel] will give it when it is first tuned. Ties (two saved stations on one
  * frequency) go by station id ([savedIds], null for unsaved shows, which come after), then library
- * order. The covers are shown in this order, so stepping through covers is stepping along the dial
- * (and Scan's [com.kuntradio.app.ui.design.scanOrder] over [coverDial] visits covers in sequence).
+ * order. The covers are shown in this order, so stepping through covers is stepping along the dial.
  * [usedLabels] are all saved stations' labels (also those of shows no longer in the library).
  */
 fun coverOrder(
@@ -92,10 +91,6 @@ fun coverOrder(
 fun coverDial(coverSavedLabels: List<String?>): List<DialStation> =
     dialStations(coverSavedLabels.map { it?.let(::dialLabel) ?: "" })
 
-/** Scan starts after the station on air, else after the centred cover. */
-fun scanStartIndex(activeCoverIndex: Int?, radioActive: Boolean, focusedIndex: Int): Int =
-    if (radioActive && activeCoverIndex != null) activeCoverIndex else focusedIndex
-
 /* ---------- Tuning static and ticks ---------- */
 
 /** Static is at full strength this far (MHz) from the nearest station. */
@@ -104,7 +99,7 @@ const val STATIC_FULL_MHZ = 0.5f
 /** "Near silent" level on a station. */
 const val STATIC_FLOOR = 0.05f
 
-/** Static level while retuning from the browser or scanning (between stations, no dial position). */
+/** Static level while retuning from the browser (between stations, no dial position). */
 const val TUNING_STATIC_AMOUNT = 0.6f
 
 /** How strong the static is with the needle at [frequency]: thins to [STATIC_FLOOR] on a station. */
@@ -150,13 +145,68 @@ fun playPauseAction(mode: RadioMode, hasStation: Boolean): PlayPauseAction = whe
     else -> PlayPauseAction.TOGGLE
 }
 
-enum class CoverTapAction { OPEN_PLAYER, TUNE }
+enum class CoverTapAction { OPEN_PLAYER, OPEN_PICKER }
 
-/** Tapping the cover of the station already on air (or tuning, or paused) opens the player; anything else tunes. */
+/**
+ * Tapping the cover of the station already on air (or tuning, or paused) opens the player. Any other
+ * cover opens the playlist picker for that show first (v3.5.1 F2): picking tunes in with it,
+ * dismissing tunes nothing. Dial retunes and automatic paths never ask; they use the saved playlist.
+ */
 fun coverTapAction(mode: RadioMode, activeShowId: String?, showId: String): CoverTapAction =
     if (activeShowId == showId &&
         (mode == RadioMode.PODCAST || mode == RadioMode.MUSIC || mode == RadioMode.PAUSED || mode == RadioMode.LOADING)
-    ) CoverTapAction.OPEN_PLAYER else CoverTapAction.TUNE
+    ) CoverTapAction.OPEN_PLAYER else CoverTapAction.OPEN_PICKER
+
+/**
+ * The playlists the picker lists for a show: the library's, with the saved station's own playlist
+ * put first when the library list lacks it (unfollowed, or the list failed to load), so the
+ * last-used playlist can always be picked and is marked as current.
+ */
+fun playlistsForPicker(playlists: List<SpotifyPlaylist>, saved: StationEntity?): List<SpotifyPlaylist> =
+    if (saved == null || playlists.any { it.id == saved.playlistId }) playlists
+    else listOf(playlistFromStation(saved)) + playlists
+
+/* ---------- Call signs (v3.5.1 F6) ---------- */
+
+private fun nextLetters(c: Char): List<Char> {
+    val i = c.uppercaseChar() - 'A'
+    return if (i !in 0..25) ('A'..'Z').toList() else List(25) { k -> 'A' + (i + 1 + k) % 26 }
+}
+
+/**
+ * A call sign no other station uses (compared ignoring case). [candidate] (the generator's, e.g.
+ * "CBNB") is kept when free. Otherwise, deterministically, the first free of:
+ * 1. the last letter replaced by each following letter A-Z (wrapping), e.g. SINB -> SINC ... SINA;
+ * 2. the third letter (the second-last when shorter than 4) replaced by each following letter, with
+ *    every last letter (original first), e.g. SIOB, SIOC, ...;
+ * 3. the candidate with 2, 3, ... appended.
+ * The length and letter style stay as the generator made them in steps 1 and 2.
+ */
+fun uniqueCallSign(candidate: String, taken: Collection<String>): String {
+    val used = taken.mapTo(HashSet()) { it.uppercase() }
+    val base = candidate.uppercase().ifBlank { "KBEL" }
+    if (base !in used) return base
+    val last = base.lastIndex
+    fun with(at: Int, c: Char, s: String = base) = s.substring(0, at) + c + s.substring(at + 1)
+    for (c in nextLetters(base[last])) with(last, c).let { if (it !in used) return it }
+    val second = if (base.length >= 4) 2 else last - 1
+    if (second >= 0) {
+        for (c2 in nextLetters(base[second])) {
+            val mid = with(second, c2)
+            for (c in listOf(base[last]) + nextLetters(base[last])) with(last, c, mid).let { if (it !in used) return it }
+        }
+    }
+    var n = 2
+    while (true) { val s = base + n; if (s !in used) return s; n++ }
+}
+
+/**
+ * A station's call sign: fixed once it exists ([existingName]); a new station gets the generator's
+ * sign made unique against every other station's ([takenByOthers]). Changing a playlist never
+ * changes it (v3.5.1 F2).
+ */
+fun stationCallSign(existingName: String?, generated: String, takenByOthers: Collection<String>): String =
+    existingName ?: uniqueCallSign(generated, takenByOthers)
 
 /**
  * Watches radio states after a tune of [stationId] was requested ([beforeId] = the station active
@@ -172,6 +222,13 @@ class TuneWatch(private val stationId: Long, private val beforeId: Long?) {
             (st.mode == RadioMode.PODCAST || st.mode == RadioMode.MUSIC || st.mode == RadioMode.PAUSED || st.mode == RadioMode.ERROR)
     }
 }
+
+/**
+ * Home is shown (fading in) whenever the player is not up, and already while the player's close
+ * animation runs, so the two cross-fade and no frame shows neither (v3.5.1 F7). Input to home stays
+ * blocked until the player is removed.
+ */
+fun homeShown(showPlayer: Boolean, playerClosing: Boolean): Boolean = !showPlayer || playerClosing
 
 enum class ConnectAction { START_LOGIN, OPEN_SETTINGS }
 
@@ -277,24 +334,12 @@ fun tuneRequest(inFlightShowId: String?, inFlight: Boolean, showId: String): Tun
     else -> TuneRequest.REPLACE
 }
 
-/** User actions, other than a new tune, that may supersede a tune still in flight. */
-enum class UserAction { START_SCAN, OPEN_LIVE_PLAYER }
-
 /**
- * Whether [action] cancels the user tune in flight: Scan always does (the lap owns the radio);
- * opening the player on the station on air does unless the tune in flight is for that same show.
+ * Whether opening the player on the station on air ([targetShowId]) cancels the user tune in
+ * flight: it does unless that tune is for the same show.
  */
-fun cancelsTuneInFlight(action: UserAction, inFlightShowId: String?, inFlight: Boolean, targetShowId: String?): Boolean {
-    if (!inFlight) return false
-    return when (action) {
-        UserAction.START_SCAN -> true
-        UserAction.OPEN_LIVE_PLAYER -> inFlightShowId != targetShowId
-    }
-}
-
-/** "Stay" centres the station that is playing: the one last started, else the active one, else scan's. */
-fun stayIndex(lastStartedCover: Int?, activeCover: Int?, scanCurrent: Int?): Int? =
-    lastStartedCover ?: activeCover ?: scanCurrent
+fun cancelsTuneInFlight(inFlightShowId: String?, inFlight: Boolean, targetShowId: String?): Boolean =
+    inFlight && inFlightShowId != targetShowId
 
 enum class SheetKind { EPISODES, PLAYLISTS, PACING, OPTIONS }
 

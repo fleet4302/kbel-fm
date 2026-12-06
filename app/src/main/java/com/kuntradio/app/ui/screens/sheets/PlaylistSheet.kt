@@ -31,23 +31,23 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.kuntradio.app.spotify.SpotifyPlaylist
 import com.kuntradio.app.ui.design.Kf
-import com.kuntradio.app.ui.generateRadioCallSign
 
 private val PlaylistArtSize = 48.dp
 private val PlaylistArtShape = RoundedCornerShape(8.dp)
 
 /**
- * Second line of a playlist row, as today: "42 tracks" (or "Shuffled" when the count is unknown),
- * then the call sign the station would get with this playlist when [showName] is known.
+ * Second line of a playlist row: "42 tracks" (or "Shuffled" when the count is unknown), then
+ * [callSign], the sign a NEW station would get with this playlist, when given.
  */
-internal fun playlistMetaLine(pl: SpotifyPlaylist, showName: String?): String {
+internal fun playlistMetaLine(pl: SpotifyPlaylist, callSign: String?): String {
     val count = if (pl.trackCount > 0) "${pl.trackCount} tracks" else "Shuffled"
-    return if (showName == null) count else "$count · ${generateRadioCallSign(showName, pl.name)}"
+    return if (callSign == null) count else "$count · $callSign"
 }
 
 /**
  * Playlist picker. [onPick] is called with the chosen playlist, then the sheet hides itself and calls
- * [onDismiss]. [showName] (the focused show) enables today's call-sign preview on each row.
+ * [onDismiss]. [callSignFor] (only for a show with no station yet) previews each row's call sign; a
+ * saved station's sign is fixed, so its rows show none. The list opens scrolled to [currentPlaylistId].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,7 +57,7 @@ fun PlaylistSheet(
     accent: Color,
     onPick: (SpotifyPlaylist) -> Unit,
     onDismiss: () -> Unit,
-    showName: String? = null,
+    callSignFor: ((SpotifyPlaylist) -> String)? = null,
     title: String = "Pair a playlist"
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -93,7 +93,7 @@ fun PlaylistSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = playlistMetaLine(pl, showName),
+                            text = playlistMetaLine(pl, callSignFor?.invoke(pl)),
                             style = Kf.Type.Caption12,
                             color = Kf.Ink64,
                             maxLines = 1,

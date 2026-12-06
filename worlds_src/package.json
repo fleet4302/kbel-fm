@@ -1,0 +1,14 @@
+{
+  "name": "kbel-worlds",
+  "private": true,
+  "type": "module",
+  "description": "KBEL FM background worlds (Three.js r182) - bundled to app/src/main/assets/worlds.bundle.js",
+  "scripts": {
+    "build": "bash ../tools/build_worlds.sh"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "prettier": "^3.3.0",
+    "three": "0.182.0"
+  }
+}

@@ -1,6 +1,7 @@
 package com.kuntradio.app
 
 import com.kuntradio.app.data.StationEntity
+import com.kuntradio.app.data.VisualThemes
 import com.kuntradio.app.radio.RadioMode
 import com.kuntradio.app.radio.RadioUiState
 import com.kuntradio.app.spotify.SpotifyShow
@@ -11,6 +12,8 @@ import com.kuntradio.app.ui.screens.home.CaptionFadeColor
 import com.kuntradio.app.ui.screens.home.CaptionFadeMinAlpha
 import com.kuntradio.app.ui.screens.home.CaptionFadeRampEnd
 import com.kuntradio.app.ui.screens.home.CaptionFadeStart
+import com.kuntradio.app.ui.screens.home.CaptionFadeTail
+import com.kuntradio.app.ui.screens.home.captionFadeAlpha
 import com.kuntradio.app.ui.screens.home.CaptionTopBelowCover
 import com.kuntradio.app.ui.screens.home.shouldReportCentre
 import com.kuntradio.app.ui.screens.home.HomeKind
@@ -115,7 +118,7 @@ class CoverFlowMathTest {
         radio: RadioUiState = RadioUiState(),
         loggedIn: Boolean = true,
         focused: Int = 0
-    ) = homeUiState(library, stations, radio, loggedIn, focused, scanning = false)
+    ) = homeUiState(library, stations, radio, loggedIn, focused)
 
     @Test fun signedOut() = assertEquals(HomeKind.SIGNED_OUT, map(LibraryUiState(shows = listOf(show("a"))), loggedIn = false).kind)
     @Test fun loadingWithNoShows() = assertEquals(HomeKind.LOADING, map(LibraryUiState(isLoading = true)).kind)
@@ -231,7 +234,7 @@ class CoverFlowMathTest {
     // --- detent reporting ---
 
     @Test fun userLandingBackOnStaleCentreIsReported() =
-        // scan was moving 5 -> 6 (parent already says 6); user grabs it and lands on 5
+        // a retune was moving 5 -> 6 (parent already says 6); user grabs it and lands on 5
         assertTrue(shouldReportCentre(centre = 5, reported = 6, userMotion = true))
 
     @Test fun unchangedCentreNotReported() = assertFalse(shouldReportCentre(5, 5, userMotion = true))
@@ -249,6 +252,44 @@ class CoverFlowMathTest {
         assertTrue("alpha $alphaAtTop at caption top", alphaAtTop >= 0.80f)
     }
 
+    // --- v3.5.1 F3: the dark band sits only behind the text group ---
+
+    /** Name 30 + 4 + frequency line 18 + 12 + dots 6 below the 40 dp caption top (font scale 1). */
+    private val groupBottom = 40f + 30f + 4f + 18f + 12f + 6f
+
+    @Test fun fadeIsTransparentAtTheCoverEdge() = assertEquals(0f, captionFadeAlpha(0f, groupBottom), 0f)
+
+    @Test fun fadeReaches85AtCaptionTopAndHoldsBehindEveryLineAndTheDots() {
+        assertTrue(captionFadeAlpha(CaptionTopBelowCover.value, groupBottom) >= 0.85f)
+        var y = CaptionTopBelowCover.value
+        while (y <= groupBottom) {
+            assertTrue("alpha at $y", captionFadeAlpha(y, groupBottom) >= 0.80f)
+            y += 0.5f
+        }
+    }
+
+    @Test fun fadeFallsToZero64dpBelowTheDotsAndNothingDarkBelow() {
+        assertEquals(64f, CaptionFadeTail.value, 0f)
+        assertEquals(0f, captionFadeAlpha(groupBottom + 64f, groupBottom), 1e-6f)
+        assertEquals(0f, captionFadeAlpha(groupBottom + 300f, groupBottom), 0f)
+        var prev = captionFadeAlpha(groupBottom, groupBottom)
+        var y = groupBottom
+        while (y <= groupBottom + 64f) {
+            val a = captionFadeAlpha(y, groupBottom)
+            assertTrue("rising at $y", a <= prev + 1e-6f)
+            prev = a
+            y += 1f
+        }
+        // Half-way down the tail it is half the hold.
+        assertEquals(0.425f, captionFadeAlpha(groupBottom + 32f, groupBottom), 1e-4f)
+    }
+
+    @Test fun largerFontKeepsTheHoldBehindTheTallerGroup() {
+        val tall = 40f + 2 * (30f + 4f + 18f) + 12f + 6f
+        assertTrue(captionFadeAlpha(tall, tall) >= 0.80f)
+        assertEquals(0f, captionFadeAlpha(tall + 64f, tall), 1e-6f)
+    }
+
     @Test fun reflectionStaysVisibleAboveFade() = assertTrue(CaptionFadeStart.value >= 0f && CaptionFadeRampEnd.value - CaptionFadeStart.value >= 40f)
 
     // --- caption contrast ---
@@ -257,8 +298,8 @@ class CoverFlowMathTest {
 
     @Test fun accentFrequencyLinePassesOnWorstCaseFade() {
         val bg = worstCaseFade()
-        for (id in listOf("forest", "christmas", "desert", "coast", "aurora", "rooftop", "lounge", "heaven", "hell")) {
-            val c = contrastRatio(Kf.accentFor(id), bg)
+        for (id in VisualThemes.all.map { it.id }) for (dark in listOf(true, false)) {
+            val c = contrastRatio(Kf.accentFor(id, dark), bg)
             assertTrue("$id contrast $c", c >= 4.5)
         }
         assertTrue(contrastRatio(Kf.Ink100, bg) >= 4.5)

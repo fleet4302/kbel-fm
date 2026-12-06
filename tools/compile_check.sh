@@ -2,7 +2,8 @@
 # Sandbox compile check for KUNT FM (no Gradle / Android SDK needed).
 # Usage: bash tools/compile_check.sh [--test] [--extra-src <dir>]
 # Prints COMPILE_OK (and with --test, TESTS_OK <n>); on failure prints
-# COMPILE_FAIL / TESTS_FAIL and exits non-zero.
+# COMPILE_FAIL / TESTS_FAIL and exits non-zero. --test also runs tools/tests/*.test.js with node
+# (one "node: <n> tests passed" line before TESTS_OK; <n> in TESTS_OK is the JUnit count).
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CP_DIR=/home/claude/kf_classpath
@@ -140,4 +141,20 @@ java -cp "$RT_CP" org.junit.runner.JUnitCore $TESTS >"$OUT" 2>&1
 JRC=$?
 if [ $JRC -ne 0 ]; then grep -v 'Picked up' "$OUT" | head -120; echo TESTS_FAIL; exit 1; fi
 N=$(grep -oE 'OK \(([0-9]+) tests?\)' "$OUT" | grep -oE '[0-9]+')
+
+# --- node tests (worlds engine: pacing, quality tiers, theme resolution, intro timeline) ---
+# Their result is one extra line; TESTS_OK <n> stays the JUnit count. A failure is TESTS_FAIL.
+if command -v node >/dev/null 2>&1; then
+  NPASS=0
+  for T in "$ROOT"/tools/tests/*.test.js; do
+    NLOG="$RUN/node_$(basename "$T").log"
+    if ! node "$T" >"$NLOG" 2>&1; then tail -40 "$NLOG"; echo "node test failed: $(basename "$T")"; echo TESTS_FAIL; exit 1; fi
+    P=$(grep -oE '^[0-9]+ passed' "$NLOG" | grep -oE '[0-9]+' | tail -1)
+    [ -n "$P" ] || { tail -40 "$NLOG"; echo "node test printed no '<n> passed' line: $(basename "$T")"; echo TESTS_FAIL; exit 1; }
+    NPASS=$((NPASS + P))
+  done
+  echo "node: $NPASS tests passed"
+else
+  echo "node: not installed, worlds engine tests skipped"
+fi
 echo "TESTS_OK $N"

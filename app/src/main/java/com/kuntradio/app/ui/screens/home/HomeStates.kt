@@ -34,7 +34,6 @@ data class HomeUiState(
     val frequencyLine: String,
     val needsPlaylist: Boolean,
     val onAir: OnAirSummary?,
-    val scanning: Boolean,
     val refreshing: Boolean = false,
     /** ERROR only: the plain reason the library failed to load (shown small under the message). */
     val message: String? = null
@@ -69,8 +68,7 @@ fun homeUiState(
     stations: List<StationEntity>,
     radio: RadioUiState,
     isLoggedIn: Boolean,
-    focusedIndex: Int,
-    scanning: Boolean
+    focusedIndex: Int
 ): HomeUiState {
     val onAir = onAirSummary(radio)
     val shows = library.shows
@@ -82,7 +80,7 @@ fun homeUiState(
         else -> HomeKind.EMPTY
     }
     if (kind != HomeKind.READY) {
-        return HomeUiState(kind, emptyList(), 0, "", "", false, onAir, scanning = false,
+        return HomeUiState(kind, emptyList(), 0, "", "", false, onAir,
             message = library.error?.takeIf { kind == HomeKind.ERROR })
     }
     val centred = focusedIndex.coerceIn(0, shows.lastIndex)
@@ -96,7 +94,6 @@ fun homeUiState(
         frequencyLine = station?.let { "${it.frequencyLabel.trim()} · ${it.name}" } ?: CHOOSE_PLAYLIST_LINE,
         needsPlaylist = station == null,
         onAir = onAir,
-        scanning = scanning,
         refreshing = library.isLoading
     )
 }

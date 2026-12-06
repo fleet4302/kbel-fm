@@ -21,14 +21,14 @@ class SettingsStore(context: Context) {
         private const val KEY_DJ_VOICE = "dj_voice_enabled"
         private const val KEY_FX_SWEEPERS = "fx_sweepers_enabled"
         private const val KEY_HOURLY_SIGNAL = "hourly_signal_enabled"
-        const val DEFAULT_THEME = "forest"
+        /** One-time Worlds v2 theme migration (v3.6.0), see [themeMigration]. */
+        private const val KEY_THEME_MIGRATED_V360 = "visual_theme_migrated_v360"
+        const val DEFAULT_THEME = VisualThemes.DEFAULT
     }
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private val _selectedTheme = MutableStateFlow(
-        prefs.getString(KEY_THEME, DEFAULT_THEME) ?: DEFAULT_THEME
-    )
+    private val _selectedTheme = MutableStateFlow(loadTheme())
     val selectedTheme: StateFlow<String> = _selectedTheme.asStateFlow()
 
     private val _acceleratedCycle = MutableStateFlow(
@@ -55,6 +55,22 @@ class SettingsStore(context: Context) {
         prefs.getBoolean(KEY_HOURLY_SIGNAL, true)
     )
     val hourlySignalEnabled: StateFlow<Boolean> = _hourlySignalEnabled.asStateFlow()
+
+    /**
+     * The saved theme, through the one-time Worlds v2 migration: `lounge` becomes `lounge_dark`, the
+     * removed worlds and unknown ids `lounge_auto`, a current id is kept. Runs where the theme is
+     * first read (a small SharedPreferences write, same file); the flag is committed together with
+     * the new value, so a kill in between simply runs it again with the same result.
+     */
+    private fun loadTheme(): String {
+        val plan = themeMigration(prefs.getString(KEY_THEME, null), prefs.getBoolean(KEY_THEME_MIGRATED_V360, false))
+        if (plan.markDone) {
+            val edit = prefs.edit()
+            plan.write?.let { edit.putString(KEY_THEME, it) }
+            edit.putBoolean(KEY_THEME_MIGRATED_V360, true).apply()
+        }
+        return plan.theme
+    }
 
     fun saveTheme(themeId: String) {
         prefs.edit().putString(KEY_THEME, themeId).apply()

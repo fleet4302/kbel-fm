@@ -43,7 +43,7 @@ class SheetRowsTest {
 
     @Test fun playlistCountAndCallSign() = assertEquals(
         "42 tracks · CBNB",
-        playlistMetaLine(SpotifyPlaylist(id = "p", name = "never, and before", tracks = PlaylistTracksMeta(42)), "Chrome Boys Podcast")
+        playlistMetaLine(SpotifyPlaylist(id = "p", name = "never, and before", tracks = PlaylistTracksMeta(42)), "CBNB")
     )
 
     @Test fun playlistWithoutCountIsShuffled() = assertEquals(

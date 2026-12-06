@@ -21,6 +21,7 @@ import com.kuntradio.app.radio.fx.Handover
 import com.kuntradio.app.radio.fx.djLines
 import com.kuntradio.app.radio.fx.handoverLineText
 import com.kuntradio.app.radio.fx.lastSongOf
+import com.kuntradio.app.radio.fx.markHandover
 import com.kuntradio.app.radio.fx.pipsDueAt
 import com.kuntradio.app.radio.fx.pipsWaitMs
 import com.kuntradio.app.radio.fx.planGap
@@ -79,7 +80,14 @@ data class RadioUiState(
     /** True during the handover gap (programme paused, sweeper / DJ voice playing). */
     val isHandover: Boolean = false,
     /** In PAUSED: the mode the pause came from (the engine's modeBeforePause); null otherwise/unknown. */
-    val pausedFrom: RadioMode? = null
+    val pausedFrom: RadioMode? = null,
+    /**
+     * Talk <-> music hand-offs so far (v3.6.0): +1 in the same update that flips the mode, see
+     * [com.kuntradio.app.radio.fx.markHandover]. Kept across stations for the engine's lifetime.
+     */
+    val handoverCount: Int = 0,
+    /** clock() ms of the latest hand-off (0 before the first). */
+    val handoverAtMs: Long = 0L
 ) {
     val isOnAir: Boolean
         get() = mode == RadioMode.PODCAST || mode == RadioMode.MUSIC
@@ -265,6 +273,9 @@ class RadioEngine(
                 restoreShuffleIfNeeded()
                 episodeFinished = false
                 _state.value = RadioUiState(
+                    // Hand-offs are counted for the engine's lifetime (the background's pulse never re-fires)
+                    handoverCount = _state.value.handoverCount,
+                    handoverAtMs = _state.value.handoverAtMs,
                     activeStation = station,
                     mode = RadioMode.LOADING,
                     nowPlayingTitle = station.name,
@@ -373,7 +384,9 @@ class RadioEngine(
             stationDao.updateProgress(station.id, resumePos)
             lastPersistedElapsedMs = SystemClock.elapsedRealtime()
 
-            _state.value = _state.value.copy(
+            // Back from a music break (smoothCrossfade): this update is the talk hand-off moment
+            val base = if (smoothCrossfade) markHandover(_state.value, clock()) else _state.value
+            _state.value = base.copy(
                 activeStation = station.copy(lastPodcastPositionMs = resumePos),
                 mode = RadioMode.PODCAST,
                 isPaused = false,
@@ -469,6 +482,9 @@ class RadioEngine(
         fx.powerOff(fx.gate(audioFader.userVolume()))
         stationDao.updateProgress(station.id, savedPodcastPosMs)
         _state.value = RadioUiState(
+            // Hand-offs are counted for the engine's lifetime (the background's pulse never re-fires)
+            handoverCount = _state.value.handoverCount,
+            handoverAtMs = _state.value.handoverAtMs,
             activeStation = station.copy(lastPodcastPositionMs = savedPodcastPosMs),
             mode = RadioMode.IDLE,
             nowPlayingTitle = "Off Air",
@@ -499,7 +515,8 @@ class RadioEngine(
             // TO_MUSIC is not pre-cued (the song is chosen and shown by playNextSongInBreak)
             val gapResult = runGap(prepareGap(station, Handover.TO_MUSIC, savedVol))
 
-            _state.value = _state.value.copy(
+            // This update is the music hand-off moment (the background's handover pulse)
+            _state.value = markHandover(_state.value, clock()).copy(
                 mode = RadioMode.MUSIC,
                 isPaused = false,
                 songIndexInBreak = 0,
@@ -1065,6 +1082,9 @@ class RadioEngine(
             if (station != null && wasActive) fx.powerOff(fx.gate(audioFader.userVolume()))
             episodeFinished = false
             _state.value = RadioUiState(
+                // Hand-offs are counted for the engine's lifetime (the background's pulse never re-fires)
+                handoverCount = _state.value.handoverCount,
+                handoverAtMs = _state.value.handoverAtMs,
                 activeStation = station?.copy(lastPodcastPositionMs = savedPodcastPosMs),
                 mode = RadioMode.IDLE,
                 nowPlayingTitle = "Off Air",

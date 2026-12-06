@@ -2,6 +2,7 @@ package com.kuntradio.app
 
 import com.kuntradio.app.ui.screens.settings.ThemeColumns
 import com.kuntradio.app.ui.screens.settings.ThemeTiles
+import com.kuntradio.app.data.VisualThemes
 import com.kuntradio.app.ui.screens.settings.acceleratedCycleFor
 import com.kuntradio.app.ui.screens.settings.advancedStartsExpanded
 import com.kuntradio.app.ui.screens.settings.followRealTime
@@ -36,14 +37,23 @@ class SettingsLogicTest {
     @Test fun advancedExpandedForBlankId() = assertTrue(advancedStartsExpanded("   "))
     @Test fun advancedCollapsedWithClientId() = assertFalse(advancedStartsExpanded("abc123"))
 
-    @Test fun themeTilesAreTheNineStoredIdsInOrder() = assertEquals(
-        listOf("forest", "christmas", "desert", "coast", "aurora", "rooftop", "lounge", "heaven", "hell"),
+    @Test fun themeTilesAreTheElevenStoredIdsInOrder() = assertEquals(
+        listOf(
+            "lounge_auto", "lounge_dark", "lounge_light", "forest", "coast", "aurora",
+            "christmas", "neon_city", "reef", "orbit", "night_drive"
+        ),
         ThemeTiles.map { it.id }
     )
 
-    @Test fun themeGridIsThreeFullRows() {
+    @Test fun themeTileNamesAreTheDisplayNames() {
+        assertEquals(VisualThemes.all.map { it.displayName }, ThemeTiles.map { it.name })
+        assertEquals("Lounge (auto)", ThemeTiles.first().name)
+        assertEquals("Night drive", ThemeTiles.last().name)
+    }
+
+    @Test fun themeGridIsThreeAcrossWithAShortLastRow() {
         assertEquals(3, ThemeColumns)
-        assertEquals(listOf(3, 3, 3), ThemeTiles.chunked(ThemeColumns).map { it.size })
+        assertEquals(listOf(3, 3, 3, 2), ThemeTiles.chunked(ThemeColumns).map { it.size })
     }
 
     @Test fun liveErrorWins() = assertEquals(

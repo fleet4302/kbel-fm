@@ -198,7 +198,7 @@ class TunerDialMathTest {
     }
 
     @Test fun externalChangeWithNothingPendingIsFollowedWithoutEcho() {
-        assertEquals(ExternalTune.FOLLOW, externalTune(0, null))           // scan moved to B
+        assertEquals(ExternalTune.FOLLOW, externalTune(0, null))           // a cover tune-in moved to B
         assertNull(releaseOutcome(0, null, 0, 0L).settleTo)                 // dial now on B: no onSettle
     }
 

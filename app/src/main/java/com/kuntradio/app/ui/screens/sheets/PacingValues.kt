@@ -2,7 +2,7 @@ package com.kuntradio.app.ui.screens.sheets
 
 /** A station's pacing, as edited in the pacing sheet (same fields and defaults as StationEntity). */
 data class PacingValues(
-    val minPod: Int = 5,
+    val minPod: Int = 2,   // v3.5.1 F5: minimum talk 2 min (StationEntity's default too)
     val maxPod: Int = 10,
     val minSongs: Int = 1,
     val maxSongs: Int = 3,

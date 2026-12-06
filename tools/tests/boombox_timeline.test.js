@@ -1,10 +1,12 @@
-// Pure timeline tests for app/src/main/assets/boombox_intro.js.
+// Pure timeline tests for worlds_src/intro_timeline.js (the startup intro's timing).
 // Run: node tools/tests/boombox_timeline.test.js
 "use strict";
 const assert = require("assert");
 const path = require("path");
+const { pathToFileURL } = require("url");
 
-const intro = require(path.join(__dirname, "..", "..", "app", "src", "main", "assets", "boombox_intro.js"));
+(async () => {
+const intro = await import(pathToFileURL(path.join(__dirname, "..", "..", "worlds_src", "intro_timeline.js")).href);
 const { timeline, cuesBetween } = intro;
 
 let passed = 0;
@@ -81,3 +83,5 @@ test("frame-sized steps fire each cue exactly once", () => {
 });
 
 console.log(passed + " passed");
+
+})().catch((e) => { console.error(e); process.exit(1); });

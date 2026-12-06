@@ -1,22 +1,13 @@
 package com.kuntradio.app.ui.screens.settings
 
 import android.media.AudioManager
+import com.kuntradio.app.data.VisualThemes
 
 /** One theme tile: the stored theme id, the short name on the tile and the full name read aloud. */
 internal data class ThemeTile(val id: String, val name: String, val fullName: String)
 
-/** The nine themes in the order the old gallery listed them (ids are the stored values). */
-internal val ThemeTiles: List<ThemeTile> = listOf(
-    ThemeTile("forest", "Forest", "PNW Forest"),
-    ThemeTile("christmas", "Christmas", "Christmas"),
-    ThemeTile("desert", "Desert", "Desert Highway"),
-    ThemeTile("coast", "Coast", "Pacific Coast"),
-    ThemeTile("aurora", "Aurora", "Alpine Aurora"),
-    ThemeTile("rooftop", "Rooftop", "Rainy Rooftop"),
-    ThemeTile("lounge", "Lounge", "70s Lounge"),
-    ThemeTile("heaven", "Heaven", "Heaven"),
-    ThemeTile("hell", "Hell", "Hell")
-)
+/** The eleven worlds in Settings order (ids are the stored values; v3.6.0 Worlds v2). */
+internal val ThemeTiles: List<ThemeTile> = VisualThemes.all.map { ThemeTile(it.id, it.displayName, it.displayName) }
 
 /** Tiles per row in the theme grid. */
 internal const val ThemeColumns = 3

@@ -3,6 +3,7 @@ package com.kuntradio.app
 import android.app.Application
 import com.kuntradio.app.data.KuntRadioDatabase
 import com.kuntradio.app.data.SettingsStore
+import com.kuntradio.app.data.StationMigrations
 import com.kuntradio.app.radio.AudioFader
 import com.kuntradio.app.radio.ChapterResolver
 import com.kuntradio.app.radio.RadioEngine
@@ -14,6 +15,11 @@ import com.kuntradio.app.spotify.SpotifyRemoteController
 import com.kuntradio.app.spotify.SpotifyWebApi
 import com.kuntradio.app.update.AppUpdater
 import com.kuntradio.app.util.CrashReporter
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -45,6 +51,13 @@ class KuntRadioApp : Application() {
     /** The engine's sound seam; the UI builds its FxGate from it too (dial static and ticks). */
     lateinit var engineFx: AppEngineFx
         private set
+
+    /**
+     * Completes once the one-time station migrations (v3.5.1 F5/F6) have finished, or failed.
+     * Every whole-row station write awaits it (suspending, never blocking), so a stale row read
+     * before the migration cannot be written back over it.
+     */
+    val migrationsDone = CompletableDeferred<Unit>()
 
     /** One shared HTTP client (connection pool + thread pool) for Spotify, chapters and updates. */
     val httpClient: OkHttpClient by lazy {
@@ -81,5 +94,14 @@ class KuntRadioApp : Application() {
             audioFader = audioFader,
             fx = engineFx
         )
+        // One-time station fixes (v3.5.1 F5/F6), each flagged so it runs once; off the main thread.
+        val migrations = StationMigrations(this, database.stationDao(), radioEngine)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                migrations.run()
+            } finally {
+                migrationsDone.complete(Unit)
+            }
+        }
     }
 }

@@ -12,17 +12,19 @@ handovers in between.
 
 ## What it does
 
-- **Cover Flow home.** Swipe through your podcasts; tap one to tune in. Each show gets its own
-  frequency and call sign (for example 88.5 FM · CBNB).
-- **Tuner player.** A frequency dial you can drag to change station, Scan (about 8 seconds per
-  station), and fixed controls: switch talk/music, play/pause, skip.
+- **Cover Flow home.** Swipe through your podcasts; tap one, choose the playlist to pair with it,
+  and it tunes in. Each station keeps its own frequency and call sign from the day it was made
+  (for example 88.5 FM · CBNB); no two stations share either.
+- **Tuner player.** A frequency dial you can drag to change station, and fixed controls: switch
+  talk/music, play/pause, skip.
 - **Radio feel.** Sweepers and tuning static between programmes, an occasional DJ voice (station
   ID, "That was…", time checks), sign-on and sign-off sounds, and an hourly time signal. Each
   can be turned off in Settings, and all of them stay silent when the phone is on silent.
 - **Station options.** Long-press a cover to choose the episode, playlist and pacing before
   tuning in.
-- **Nine live 3D worlds** behind the app (forest, Christmas, desert, coast, aurora, rooftop,
-  lounge, heaven, hell) that follow the real time of day.
+- **Eleven live 3D worlds** behind the app: the lounge (dark, light, or following the phone's
+  dark mode, the default), forest, coast, aurora, Christmas, neon city, reef, orbit and night
+  drive. They follow the real time of day and react to talk, music and each hand-off.
 - **Startup intro.** A boombox lights up K-B-E-L-F-M.
 - **In-app updates** from this repo's releases.
 
@@ -34,7 +36,9 @@ It needs the Spotify app installed and a Spotify developer Client ID (Settings �
 ## Built with
 
 Kotlin, Jetpack Compose (Material 3), Room, the Spotify App Remote SDK and Web API, and a
-Three.js background in a WebView. Sounds are synthesized by `tools/make_radio_sounds.py`.
+Three.js (r182) background in a WebView. The worlds live in `worlds_src/` and are bundled into
+`app/src/main/assets/worlds.bundle.js` by `tools/build_worlds.sh`. Sounds are synthesized by
+`tools/make_radio_sounds.py`.
 
 ---
 

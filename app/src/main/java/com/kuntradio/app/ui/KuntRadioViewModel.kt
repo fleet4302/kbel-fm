@@ -17,7 +17,6 @@ import com.kuntradio.app.spotify.SpotifyPlaylist
 import com.kuntradio.app.spotify.SpotifyShow
 import com.kuntradio.app.ui.design.DialStation
 import com.kuntradio.app.ui.design.SkipMeaning
-import com.kuntradio.app.ui.design.scanOrder
 import com.kuntradio.app.ui.design.skipMeaning
 import com.kuntradio.app.ui.screens.settings.radioSoundsMutedHint
 import com.kuntradio.app.ui.screens.player.TuningPreview
@@ -105,7 +104,7 @@ data class Selections(
 )
 
 
-/** How long a retune may take before scan / the tuning static stop waiting for it. */
+/** How long a retune may take before the tuning static and the tuning preview stop waiting for it. */
 private const val TUNE_WAIT_MS = 8_000L
 /** How long tune-in waits for a show's episode list. */
 private const val EPISODES_WAIT_MS = 15_000L
@@ -162,11 +161,9 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     /** Elapsed time of the last non-null dial report while dial static runs (watchdog); null = none. */
     private var lastDialReportMs: Long? = null
     private var dialWatchdog: Job? = null
-    /** The single user tune in flight (a new one replaces it; Scan's lap tunes on its own job). */
+    /** The single user tune in flight (a new one replaces it). */
     private var tuneJob: Job? = null
     private var tuneJobShowId: String? = null
-    /** The show the app last asked the service to start: the station that plays after a "stay". */
-    private var lastStartedShowId: String? = null
     /** True once the user tune in flight has reached saveAndStart (it then runs to the end). */
     private var tuneJobCommitted = false
 
@@ -174,14 +171,6 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     /** The show a user tune-in is starting, until the engine's active station is that show (M2). */
     val tuning: StateFlow<TuningPreview?> = _tuning.asStateFlow()
     private var tuningTimeout: Job? = null
-
-    private val scan = ScanController(
-        scope = viewModelScope,
-        tune = { coverIndex -> scanTune(coverIndex) },
-        staticOn = { tuningStaticOn() },
-        staticOff = { app.radioFx.stopStatic() }
-    )
-    val scanning: StateFlow<Boolean> = scan.scanning
 
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -196,16 +185,12 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         // A new process has no station on air: do not reopen an empty player saved before it died.
         if (radioState.value.activeStation == null) savedState[KEY_PLAYER] = false
         viewModelScope.launch {
-            var lastMode = radioState.value.mode
             var lastHandover = radioState.value.isHandover
             radioState.collect { st ->
                 // The engine caught up with the tune-in preview: the player shows the engine's state again.
                 if (_tuning.value != null && !previewPending(_tuning.value, st)) clearTuning(_tuning.value)
                 // A handover gap owns the sound: the tuning static stops (the next dial report restarts it).
                 if (st.isHandover && !lastHandover) app.radioFx.stopStatic()
-                // Signed off elsewhere (notification, Settings) mid-scan: stay.
-                if (scan.scanning.value && lastMode != RadioMode.IDLE && st.mode == RadioMode.IDLE) stopScan()
-                lastMode = st.mode
                 lastHandover = st.isHandover
             }
         }
@@ -239,7 +224,6 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     }
 
     fun logoutSpotify() {
-        stopScan()
         tuneJob?.cancel()
         _sheet.value = null
         closePlayer()
@@ -248,9 +232,8 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         app.remoteController.disconnect()
         app.authManager.logout()
         _libraryState.value = LibraryUiState()
-        // This session's picks and the last tuned show belong to the account that signed out
+        // This session's picks belong to the account that signed out
         _selections.value = Selections()
-        lastStartedShowId = null
         clearTuning(_tuning.value)
     }
 
@@ -328,12 +311,24 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         pacing: PacingValues
     ): Long? {
         return try {
-            val existing = stations.value.firstOrNull { it.showId == show.id }
-            val callSign = generateRadioCallSign(show.name, playlist.name)
+            // Whole-row write: wait for the one-time migrations, then read the rows fresh from the
+            // database (the stations flow may not have re-emitted yet), so migrated labels and
+            // pacing are never written back with stale values (review fix 1).
+            app.migrationsDone.await()
+            val all = app.database.stationDao().allById()
+            val existing = all.firstOrNull { it.showId == show.id }
+            // Frequency and call sign are fixed at creation: a playlist change keeps both (F2); a new
+            // station's sign never repeats another station's (F6).
+            val callSign = stationCallSign(
+                existing?.name,
+                generateRadioCallSign(show.name, playlist.name),
+                all.filter { it.showId != show.id }.map { it.name }
+            )
             // A new station never shares a frequency with a saved one (same rule as the cover order)
             val freq = existing?.frequencyLabel
-                ?: predictedFrequencyLabel(libraryIndex, stations.value.map { it.frequencyLabel })
-            val p = clampPacing(pacing)
+                ?: predictedFrequencyLabel(libraryIndex, all.map { it.frequencyLabel })
+            // This session's pacing pick, else the fresh row's (the plan may hold a pre-migration copy).
+            val p = clampPacing(_selections.value.pacing[show.id] ?: existing?.let { pacingFor(null, it) } ?: pacing)
 
             val initialPos = when {
                 existing != null && existing.episodeId == episode.id && existing.lastPodcastPositionMs > 0L ->
@@ -372,7 +367,6 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
                 createdAtMs = existing?.createdAtMs ?: System.currentTimeMillis()
             )
             val id = app.database.stationDao().insert(entity)
-            lastStartedShowId = show.id
             RadioPlaybackService.startStation(app, id)
             id
         } catch (c: CancellationException) {
@@ -403,25 +397,35 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         loadEpisodesForShow(show.id)
     }
 
-    /** Tap on the centre cover: tune it in and open the player (or just open it for the station on air). */
+    /**
+     * Tap on the centre cover. The station on air: open the player. Any other show: the playlist
+     * picker for it first, the saved playlist marked (F2); a pick tunes in with it (pickPlaylist,
+     * TUNE_IN), a dismiss tunes nothing.
+     */
     fun tuneIn(showIndex: Int) {
         val show = browse.value.covers.getOrNull(showIndex) ?: return
         setFocusedIndex(showIndex)
         val st = radioState.value
-        if (coverTapAction(st.mode, st.activeStation?.showId, show.id) == CoverTapAction.OPEN_PLAYER) {
-            cancelUserTuneIf(UserAction.OPEN_LIVE_PLAYER, show.id)
-            openPlayer(fromCover = true)
-            return
+        when (coverTapAction(st.mode, st.activeStation?.showId, show.id)) {
+            CoverTapAction.OPEN_PLAYER -> {
+                cancelUserTuneIfOpeningLive(show.id)
+                openPlayer(fromCover = true)
+            }
+            CoverTapAction.OPEN_PICKER -> {
+                // The tune that follows a pick flies the player out of this cover.
+                _playerFromCover.value = true
+                _sheet.value = SheetRequest(SheetKind.PLAYLISTS, show.id, SheetOrigin.TUNE_IN)
+            }
         }
-        launchTune(show, fromCover = true, withRetuneStatic = true)
     }
 
     /**
-     * Cancels the user tune in flight when [action] supersedes it ([cancelsTuneInFlight]). Its
-     * retune static, if any, is stopped by the tune itself on cancellation (token rule).
+     * Opening the player on the station on air ([targetShowId]) cancels a tune in flight for another
+     * show ([cancelsTuneInFlight]). Its retune static, if any, is stopped by the tune itself on
+     * cancellation (token rule).
      */
-    private fun cancelUserTuneIf(action: UserAction, targetShowId: String?) {
-        if (!cancelsTuneInFlight(action, tuneJobShowId, tuneJob?.isActive == true, targetShowId)) return
+    private fun cancelUserTuneIfOpeningLive(targetShowId: String) {
+        if (!cancelsTuneInFlight(tuneJobShowId, tuneJob?.isActive == true, targetShowId)) return
         tuneJob?.cancel()
         tuneJob = null
         tuneJobShowId = null
@@ -429,12 +433,11 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
 
     /**
      * Runs [tuneShow] as the one user tune: the same show while its tune is in flight is ignored
-     * (double tap), another show replaces it, and any Scan stops (the user's tune wins).
+     * (double tap), another show replaces it.
      */
     private fun launchTune(show: SpotifyShow, fromCover: Boolean, withRetuneStatic: Boolean) {
         val request = tuneRequest(tuneJobShowId, tuneJob?.isActive == true, show.id)
         if (request == TuneRequest.IGNORE) return
-        scan.stay()
         tuneJob?.cancel()
         tuneJobCommitted = false
         lateinit var self: Job
@@ -465,25 +468,23 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
      * A show without a playlist opens the playlist sheet first; a show whose episodes have not loaded
      * waits for them. Returns the started station's id, or null.
      */
-    private suspend fun tuneShow(show: SpotifyShow, fromCover: Boolean, withRetuneStatic: Boolean, interactive: Boolean = true): Long? {
+    private suspend fun tuneShow(show: SpotifyShow, fromCover: Boolean, withRetuneStatic: Boolean): Long? {
         val before = radioState.value
         var plan = currentPlan(show)
         if (plan == TunePlan.NeedsEpisodes) {
             // Feedback while the list loads (no new screen state): the player would show the old station.
-            if (interactive) _events.send(UiEvent.Toast("Loading ${show.name} episodes…"))
+            _events.send(UiEvent.Toast("Loading ${show.name} episodes…"))
             ensureEpisodes(show.id)?.let { job -> withTimeoutOrNull(EPISODES_WAIT_MS) { job.join() } }
             plan = currentPlan(show)
         }
         when (plan) {
             TunePlan.NeedsPlaylist -> {
-                if (interactive) {
-                    _playerFromCover.value = fromCover
-                    _sheet.value = SheetRequest(SheetKind.PLAYLISTS, show.id, SheetOrigin.TUNE_IN)
-                }
+                _playerFromCover.value = fromCover
+                _sheet.value = SheetRequest(SheetKind.PLAYLISTS, show.id, SheetOrigin.TUNE_IN)
                 return null
             }
             TunePlan.NeedsEpisodes, TunePlan.NoEpisodes -> {
-                if (interactive) _events.send(UiEvent.Toast("No playable episodes for ${show.name}"))
+                _events.send(UiEvent.Toast("No playable episodes for ${show.name}"))
                 return null
             }
             is TunePlan.Start -> {
@@ -497,8 +498,8 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
                     tuningStaticOn()
                 }
                 val libraryIndex = _libraryState.value.shows.indexOfFirst { it.id == show.id }.coerceAtLeast(0)
-                val preview = if (interactive) showTuning(show, plan, libraryIndex) else null
-                if (interactive) openPlayer(fromCover)
+                val preview = showTuning(show, plan, libraryIndex)
+                openPlayer(fromCover)
                 if (currentCoroutineContext()[Job] === tuneJob) tuneJobCommitted = true
                 val id = try {
                     saveAndStart(libraryIndex, show, plan.episode, plan.playlist, plan.pacing)
@@ -537,7 +538,11 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
             imageUrl = plan.episode.imageUrl ?: show.imageUrl,
             frequencyLabel = saved?.frequencyLabel
                 ?: predictedFrequencyLabel(libraryIndex, stations.value.map { it.frequencyLabel }),
-            callSign = generateRadioCallSign(show.name, plan.playlist.name),
+            callSign = stationCallSign(
+                saved?.name,
+                generateRadioCallSign(show.name, plan.playlist.name),
+                stations.value.filter { it.showId != show.id }.map { it.name }
+            ),
             title = plan.episode.safeName,
             subtitle = show.name
         )
@@ -602,7 +607,6 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
                 if (show != null) {
                     launchTune(show, fromCover = false, withRetuneStatic = false)
                 } else if (active != null) {
-                    lastStartedShowId = active.showId
                     RadioPlaybackService.startStation(app, active.id)
                 }
             }
@@ -678,7 +682,6 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
                 runCatching {
                     app.database.stationDao().updatePlaylist(
                         stationId = saved.id,
-                        callSign = generateRadioCallSign(saved.showName, playlist.name),
                         playlistId = playlist.id,
                         playlistUri = playlist.uri,
                         playlistName = playlist.name,
@@ -717,38 +720,8 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         }
     }
 
-    /* ---------- Scan ---------- */
-
-    /** One lap along the dial from the station on air (or the centred cover), the cover flow following. */
-    fun startScan() {
-        val b = browse.value
-        if (b.dial.size < 2) {
-            viewModelScope.launch { _events.send(UiEvent.Toast("Scan needs two or more stations")) }
-            return
-        }
-        cancelUserTuneIf(UserAction.START_SCAN, null)   // a tune still waiting must not start over the lap
-        val st = radioState.value
-        val focused = b.coverIndexOf(focusedShowId.value) ?: 0
-        val start = scanStartIndex(b.coverIndexOf(st.activeStation?.showId), st.mode != RadioMode.IDLE, focused)
-        scan.start(scanOrder(b.dial, start))
-    }
-
-    /** "Stay": stop scanning, keep the station playing, and centre its cover before anything can tune. */
-    fun stopScan() {
-        if (!scan.scanning.value) return
-        val b = browse.value
-        val scanCurrent = scan.current.value
-        scan.stay()
-        stayIndex(
-            lastStartedCover = b.coverIndexOf(lastStartedShowId),
-            activeCover = b.coverIndexOf(radioState.value.activeStation?.showId),
-            scanCurrent = scanCurrent
-        )?.let { setFocusedIndex(it) }
-    }
-
-    /** App went to the background: stop scanning and every tuning static (nothing may loop unseen). */
+    /** App went to the background: stop every tuning static (nothing may loop unseen). */
     fun onAppStopped() {
-        stopScan()
         // A tune still waiting (episodes loading) must not start a station or static unseen; one
         // already in saveAndStart runs to the end (the station was asked for in the foreground).
         if (tuneJob?.isActive == true && !tuneJobCommitted) {
@@ -760,14 +733,6 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         retuneStaticJob = null
         retuneStaticToken++   // no retune may restart or own the static after this
         stopDialStatic()
-    }
-
-    private suspend fun scanTune(coverIndex: Int) {
-        val show = browse.value.covers.getOrNull(coverIndex) ?: return
-        setFocusedIndex(coverIndex)
-        val beforeId = radioState.value.activeStation?.id
-        val id = tuneShow(show, fromCover = false, withRetuneStatic = false, interactive = false) ?: return
-        awaitTuned(id, beforeId)
     }
 
     /* ---------- Tuning static and dial ticks (all through the Task 3 gates) ---------- */
@@ -856,7 +821,6 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     }
 
     override fun onCleared() {
-        scan.stay()
         app.radioFx.stopStatic()
     }
 

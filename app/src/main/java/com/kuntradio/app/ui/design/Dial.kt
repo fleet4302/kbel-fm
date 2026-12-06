@@ -35,13 +35,3 @@ fun stepReadout(frequency: Float): String {
     return "${tenths / 10}.${tenths % 10}"
 }
 
-/**
- * Station indices for one scan lap in dial order: starts at the station after
- * [startIndex], wraps, and ends on [startIndex]. An unknown start visits all from the first.
- */
-fun scanOrder(stations: List<DialStation>, startIndex: Int): List<Int> {
-    val indices = stations.map { it.index }
-    val pos = indices.indexOf(startIndex)
-    if (pos < 0) return indices
-    return indices.drop(pos + 1) + indices.take(pos + 1)
-}

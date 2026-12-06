@@ -32,12 +32,30 @@ interface StationDao {
     )
     suspend fun updatePacing(stationId: Long, minPod: Int, maxPod: Int, minSongs: Int, maxSongs: Int, rewindSec: Int, smartChapters: Boolean)
 
-    /** Playlist columns (and the call sign made from it) only; used by station options for a station not on air. */
+    /**
+     * Playlist columns only; used by station options for a station not on air. The call sign and
+     * frequency are fixed at creation and do not follow the playlist (v3.5.1 F2).
+     */
     @Query(
-        "UPDATE stations SET name = :callSign, playlistId = :playlistId, playlistUri = :playlistUri, " +
+        "UPDATE stations SET playlistId = :playlistId, playlistUri = :playlistUri, " +
             "playlistName = :playlistName, playlistImageUrl = :playlistImageUrl WHERE id = :stationId"
     )
-    suspend fun updatePlaylist(stationId: Long, callSign: String, playlistId: String, playlistUri: String, playlistName: String, playlistImageUrl: String?)
+    suspend fun updatePlaylist(stationId: Long, playlistId: String, playlistUri: String, playlistName: String, playlistImageUrl: String?)
+
+    /** Every saved station in creation order (one-time migrations). */
+    @Query("SELECT * FROM stations ORDER BY id")
+    suspend fun allById(): List<StationEntity>
+
+    /** Call sign and frequency label only (v3.5.1 F6 migration). */
+    @Query("UPDATE stations SET name = :callSign, frequencyLabel = :frequencyLabel WHERE id = :stationId")
+    suspend fun updateLabels(stationId: Long, callSign: String, frequencyLabel: String)
+
+    /**
+     * Minimum talk length of every station set to [minutes], and a maximum below it raised to it, in
+     * one statement (v3.5.1 F5 migration); no other column is touched.
+     */
+    @Query("UPDATE stations SET minPodcastMinutes = :minutes, maxPodcastMinutes = MAX(maxPodcastMinutes, :minutes)")
+    suspend fun raiseMinTalk(minutes: Int)
 
     @Delete
     suspend fun delete(station: StationEntity)

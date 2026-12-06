@@ -1,5 +1,6 @@
 package com.kuntradio.app.ui.screens
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -106,7 +107,7 @@ fun ConnectScreen(
     var crashText by remember { mutableStateOf(CrashReporter.readCrashReport(localCtx)) }
     val lastError = remember(radioError) { lastRadioError(radioError, CrashReporter.getRecentLogSnapshot()) }
 
-    val accent = Kf.accentFor(selectedTheme)
+    val accent = Kf.accentFor(selectedTheme, isSystemInDarkTheme())
     val animate = rememberAnimationsEnabled()
     val connectOrReauthorize = {
         onSaveClientId(clientIdInput)

@@ -14,7 +14,6 @@ import com.kuntradio.app.ui.SheetKind
 import com.kuntradio.app.ui.SheetOrigin
 import com.kuntradio.app.ui.SheetRequest
 import com.kuntradio.app.ui.TuneRequest
-import com.kuntradio.app.ui.UserAction
 import com.kuntradio.app.ui.cancelsTuneInFlight
 import com.kuntradio.app.ui.clearedAfterTune
 import com.kuntradio.app.ui.dialStaticExpired
@@ -23,7 +22,6 @@ import com.kuntradio.app.ui.optionsSummary
 import com.kuntradio.app.ui.playerSheetRequest
 import com.kuntradio.app.ui.playlistPickEffect
 import com.kuntradio.app.ui.sheetAfterDismiss
-import com.kuntradio.app.ui.stayIndex
 import com.kuntradio.app.ui.tuneRequest
 import com.kuntradio.app.ui.CoverTapAction
 import com.kuntradio.app.ui.TuneWatch
@@ -37,7 +35,6 @@ import com.kuntradio.app.ui.connectAction
 import com.kuntradio.app.ui.coverDial
 import com.kuntradio.app.ui.coverOrder
 import com.kuntradio.app.ui.design.DialStation
-import com.kuntradio.app.ui.design.scanOrder
 import com.kuntradio.app.ui.frequencyForIndex
 import com.kuntradio.app.ui.predictedFrequencyLabel
 import com.kuntradio.app.ui.uniqueFrequencyLabel
@@ -46,12 +43,15 @@ import com.kuntradio.app.ui.pacingFor
 import com.kuntradio.app.ui.planTune
 import com.kuntradio.app.ui.playPauseAction
 import com.kuntradio.app.ui.retuneStatic
-import com.kuntradio.app.ui.scanStartIndex
 import com.kuntradio.app.ui.screens.sheets.PacingValues
 import com.kuntradio.app.ui.screens.sheets.PickLatch
 import com.kuntradio.app.ui.staticAmount
 import com.kuntradio.app.ui.staticCommand
 import com.kuntradio.app.ui.stationsPassed
+import com.kuntradio.app.ui.playlistsForPicker
+import com.kuntradio.app.ui.stationCallSign
+import com.kuntradio.app.ui.uniqueCallSign
+import com.kuntradio.app.ui.homeShown
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -152,11 +152,10 @@ class RadioWiringTest {
     }
 
     @Test
-    fun scanOverCoverDialStepsCoversInOrder() {
+    fun coverDialSkipsCoversWithoutAStation() {
         // Covers already in dial order; cover 2 needs a playlist (no station), so it is not on the dial.
         val dial = coverDial(listOf("88.5 FM", "90.1 FM", null, "93.3 FM", "94.9 FM"))
         assertEquals(listOf(0, 1, 3, 4), dial.map { it.index })
-        assertEquals(listOf(3, 4, 0, 1), scanOrder(dial, 1))
     }
 
     @Test
@@ -241,13 +240,6 @@ class RadioWiringTest {
         assertEquals(ConnectAction.OPEN_SETTINGS, connectAction("   "))
     }
 
-    @Test
-    fun scanStartsAfterActiveStationElseFocusedCover() {
-        assertEquals(3, scanStartIndex(activeCoverIndex = 3, radioActive = true, focusedIndex = 1))
-        assertEquals(1, scanStartIndex(activeCoverIndex = 3, radioActive = false, focusedIndex = 1))
-        assertEquals(1, scanStartIndex(activeCoverIndex = null, radioActive = true, focusedIndex = 1))
-    }
-
     /* ---------- tune plan (today's selection logic, moved out of XmbHomeScreen) ---------- */
 
     @Test
@@ -318,14 +310,97 @@ class RadioWiringTest {
     /* ---------- cover tap and tune completion ---------- */
 
     @Test
-    fun tappingTheActiveStationsCoverOpensThePlayerElseTunes() {
+    fun tappingTheActiveStationsCoverOpensThePlayerElseThePlaylistPicker() {
         assertEquals(CoverTapAction.OPEN_PLAYER, coverTapAction(RadioMode.PODCAST, "a", "a"))
         assertEquals(CoverTapAction.OPEN_PLAYER, coverTapAction(RadioMode.PAUSED, "a", "a"))
         assertEquals(CoverTapAction.OPEN_PLAYER, coverTapAction(RadioMode.LOADING, "a", "a"))
-        assertEquals(CoverTapAction.TUNE, coverTapAction(RadioMode.ERROR, "a", "a"))
-        assertEquals(CoverTapAction.TUNE, coverTapAction(RadioMode.IDLE, "a", "a"))
-        assertEquals(CoverTapAction.TUNE, coverTapAction(RadioMode.MUSIC, "a", "b"))
-        assertEquals(CoverTapAction.TUNE, coverTapAction(RadioMode.IDLE, null, "b"))
+        assertEquals(CoverTapAction.OPEN_PICKER, coverTapAction(RadioMode.ERROR, "a", "a"))
+        assertEquals(CoverTapAction.OPEN_PICKER, coverTapAction(RadioMode.IDLE, "a", "a"))
+        assertEquals(CoverTapAction.OPEN_PICKER, coverTapAction(RadioMode.MUSIC, "a", "b"))
+        assertEquals(CoverTapAction.OPEN_PICKER, coverTapAction(RadioMode.IDLE, null, "b"))
+    }
+
+    /* ---------- v3.5.1 F2: choose the playlist on every tap ---------- */
+
+    @Test
+    fun pickerListsTheSavedPlaylistAndPutsItFirstWhenTheLibraryLacksIt() {
+        val lib = listOf(pl("a"), pl("p1"), pl("b"))
+        assertEquals(lib, playlistsForPicker(lib, station("s", "88.5 FM", playlistId = "p1")))
+        assertEquals(lib, playlistsForPicker(lib, null))
+        val gone = playlistsForPicker(lib, station("s", "88.5 FM", playlistId = "zz"))
+        assertEquals(listOf("zz", "a", "p1", "b"), gone.map { it.id })
+        assertEquals("never, and before", gone.first().name)
+        assertEquals(listOf("zz"), playlistsForPicker(emptyList(), station("s", "88.5 FM", playlistId = "zz")).map { it.id })
+    }
+
+    @Test
+    fun pickFromTheCoverPickerTunesAndDismissTunesNothing() {
+        // The cover tap opens the playlist sheet with origin TUNE_IN: a pick tunes (live or not, saved or not).
+        assertEquals(PickEffect.TUNE, playlistPickEffect(SheetOrigin.TUNE_IN, live = false, hasSaved = true))
+        assertEquals(PickEffect.TUNE, playlistPickEffect(SheetOrigin.TUNE_IN, live = false, hasSaved = false))
+        // Dismissing it opens nothing else.
+        assertEquals(null, sheetAfterDismiss(SheetRequest(SheetKind.PLAYLISTS, "s", SheetOrigin.TUNE_IN)))
+    }
+
+    @Test
+    fun aStationsCallSignIsFixedWhenItsPlaylistChanges() {
+        // Existing station "SINB": whatever the new playlist generates, it keeps SINB.
+        assertEquals("SINB", stationCallSign("SINB", "SIXY", listOf("CBNB")))
+        // A new station gets the generator's sign, made unique against the others.
+        assertEquals("SINC", stationCallSign(null, "SINB", listOf("SINB", "CBNB")))
+        assertEquals("SINB", stationCallSign(null, "SINB", listOf("CBNB")))
+    }
+
+    /* ---------- v3.5.1 F6: unique call signs ---------- */
+
+    @Test fun uniqueCallSignKeepsAFreeCandidate() = assertEquals("CBNB", uniqueCallSign("CBNB", listOf("SINB")))
+
+    @Test fun uniqueCallSignVariesTheLastLetterFirst() {
+        assertEquals("CBNC", uniqueCallSign("CBNB", listOf("CBNB")))
+        assertEquals("CBND", uniqueCallSign("CBNB", listOf("CBNB", "CBNC")))
+        assertEquals("CBNA", uniqueCallSign("CBNZ", listOf("CBNZ")))   // wraps Z -> A
+    }
+
+    @Test fun uniqueCallSignComparesIgnoringCase() = assertEquals("CBNC", uniqueCallSign("CBNB", listOf("cbnb")))
+
+    @Test fun uniqueCallSignThenVariesTheThirdLetter() {
+        val allLast = ('A'..'Z').map { "SIN$it" }
+        assertEquals("SIOB", uniqueCallSign("SINB", allLast))
+        assertEquals("SIOC", uniqueCallSign("SINB", allLast + "SIOB"))
+    }
+
+    @Test fun uniqueCallSignShortAndLongSigns() {
+        assertEquals("ABD", uniqueCallSign("ABC", listOf("ABC")))
+        assertEquals("ACC", uniqueCallSign("ABC", ('A'..'Z').map { "AB$it" }))   // 3 letters: second-last varies
+        assertEquals("B", uniqueCallSign("A", listOf("A")))
+        assertEquals("CBNPLD", uniqueCallSign("CBNPLC", listOf("CBNPLC")))
+    }
+
+    @Test fun uniqueCallSignFallsBackToANumber() {
+        val all = ('A'..'Z').map { "$it" }
+        assertEquals("A2", uniqueCallSign("A", all))
+        assertEquals("A3", uniqueCallSign("A", all + "A2"))
+    }
+
+    @Test fun uniqueCallSignIsDeterministicAndNeverTaken() {
+        val rnd = Random(7)
+        repeat(200) {
+            val taken = List(rnd.nextInt(0, 60)) { "CB" + ('A' + rnd.nextInt(26)) + ('A' + rnd.nextInt(26)) }
+            val a = uniqueCallSign("CBNB", taken)
+            assertEquals(a, uniqueCallSign("CBNB", taken))
+            assertFalse(a in taken)
+            assertEquals(4, a.length)
+        }
+    }
+
+    /* ---------- v3.5.1 F7: closing the player cross-fades with home ---------- */
+
+    @Test
+    fun homeIsShownWhileThePlayerClosesSoNoFrameShowsNeither() {
+        assertTrue(homeShown(showPlayer = false, playerClosing = false))   // home alone
+        assertFalse(homeShown(showPlayer = true, playerClosing = false))   // player up (and opening)
+        assertTrue(homeShown(showPlayer = true, playerClosing = true))     // close animation running: home fades in
+        assertTrue(homeShown(showPlayer = false, playerClosing = true))    // the frame the player is removed
     }
 
     private fun st(id: Long?, mode: RadioMode) =
@@ -388,14 +463,6 @@ class RadioWiringTest {
     }
 
     @Test
-    fun stayCentresTheStationLastStartedElseActiveElseScanCurrent() {
-        assertEquals(2, stayIndex(lastStartedCover = 2, activeCover = 1, scanCurrent = 3))
-        assertEquals(1, stayIndex(lastStartedCover = null, activeCover = 1, scanCurrent = 3))
-        assertEquals(3, stayIndex(lastStartedCover = null, activeCover = null, scanCurrent = 3))
-        assertEquals(null, stayIndex(null, null, null))
-    }
-
-    @Test
     fun playerSheetsTargetTheActiveStationExplicitly() {
         assertEquals(SheetRequest(SheetKind.EPISODES, "live", SheetOrigin.PLAYER), playerSheetRequest(SheetKind.EPISODES, "live"))
         assertEquals(null, playerSheetRequest(SheetKind.PACING, null))
@@ -443,21 +510,18 @@ class RadioWiringTest {
         val s3 = optionsSummary(null, null, PacingValues(), null)
         assertEquals("Latest", s3.episode)
         assertEquals("Choose a playlist", s3.playlist)
-        assertEquals("5–10 min talk · 1–3 songs", s3.pacing)
+        assertEquals("2–10 min talk · 1–3 songs", s3.pacing)
         assertEquals("1 min talk · 2 songs", optionsSummary(null, null, PacingValues(1, 1, 2, 2, 0, true), null).pacing)
     }
 
     @Test
-    fun scanAndOpeningTheLivePlayerSupersedeATuneInFlight() {
-        // Tapped unsaved A (episodes still loading), then Scan: A's tune must not start later.
-        assertTrue(cancelsTuneInFlight(UserAction.START_SCAN, inFlightShowId = "a", inFlight = true, targetShowId = null))
+    fun openingTheLivePlayerSupersedesATuneInFlightForAnotherShow() {
         // Tapped A, then the on-air cover B (opens the player): A must not start or reopen it.
-        assertTrue(cancelsTuneInFlight(UserAction.OPEN_LIVE_PLAYER, inFlightShowId = "a", inFlight = true, targetShowId = "b"))
+        assertTrue(cancelsTuneInFlight(inFlightShowId = "a", inFlight = true, targetShowId = "b"))
         // Opening the player for the very show being tuned keeps that tune.
-        assertFalse(cancelsTuneInFlight(UserAction.OPEN_LIVE_PLAYER, inFlightShowId = "b", inFlight = true, targetShowId = "b"))
+        assertFalse(cancelsTuneInFlight(inFlightShowId = "b", inFlight = true, targetShowId = "b"))
         // Nothing in flight: nothing to cancel.
-        assertFalse(cancelsTuneInFlight(UserAction.START_SCAN, inFlightShowId = null, inFlight = false, targetShowId = null))
-        assertFalse(cancelsTuneInFlight(UserAction.OPEN_LIVE_PLAYER, inFlightShowId = "a", inFlight = false, targetShowId = "b"))
+        assertFalse(cancelsTuneInFlight(inFlightShowId = "a", inFlight = false, targetShowId = "b"))
     }
 
     /* ---------- sheet double pick ---------- */

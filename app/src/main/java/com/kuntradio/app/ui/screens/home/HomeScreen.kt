@@ -4,12 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
@@ -45,8 +40,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,12 +63,11 @@ import com.kuntradio.app.R
 import com.kuntradio.app.ui.design.Kf
 import kotlin.math.roundToInt
 
-/** The dark fade behind the caption, dots, Scan and on-air bar (rgba 6,8,12). */
+/** The dark fade behind the caption and dots (rgba 6,8,12); also the panels' colour. */
 internal val CaptionFadeColor = Color(0xFF06080C)
 
-/** Fade strength reached at the caption's top edge and held (rising to 0.95) to the bottom. */
+/** Fade strength reached at the caption's top edge and held behind every text line and the dots. */
 internal const val CaptionFadeMinAlpha = 0.85f
-private const val CaptionFadeBottomAlpha = 0.95f
 
 /**
  * Caption top, measured from the cover's bottom edge: the 4 dp reflection gap plus [CaptionGap].
@@ -91,6 +83,32 @@ internal val CaptionTopBelowCover = 40.dp
 internal val CaptionFadeStart = 0.dp
 internal val CaptionFadeRampEnd = 40.dp
 
+/**
+ * Below the page dots the fade ramps back to 0 over this distance (v3.5.1 F3): the dark band sits
+ * only behind the text group, and the theme shows in the empty space under it.
+ */
+internal val CaptionFadeTail = 64.dp
+
+/**
+ * The fade's alpha [y] dp below the cover's bottom edge, with the caption group (name, frequency
+ * line, dots) ending [groupBottom] dp below that edge: 0 at the edge, rising linearly to
+ * [CaptionFadeMinAlpha] at [CaptionFadeRampEnd] (the caption top), held there to [groupBottom],
+ * then falling linearly to 0 over [CaptionFadeTail]. Nothing below that. The brush uses the same stops.
+ */
+internal fun captionFadeAlpha(y: Float, groupBottom: Float): Float {
+    val start = CaptionFadeStart.value
+    val rampEnd = CaptionFadeRampEnd.value
+    val holdEnd = maxOf(groupBottom, rampEnd)
+    val tailEnd = holdEnd + CaptionFadeTail.value
+    return when {
+        y <= start -> 0f
+        y < rampEnd -> CaptionFadeMinAlpha * (y - start) / (rampEnd - start)
+        y <= holdEnd -> CaptionFadeMinAlpha
+        y < tailEnd -> CaptionFadeMinAlpha * (tailEnd - y) / CaptionFadeTail.value
+        else -> 0f
+    }
+}
+
 /** The darkest the scene can make the fade behind the frequency line: the fade over pure white. */
 internal fun worstCaseFade(): Color = CaptionFadeColor.copy(alpha = CaptionFadeMinAlpha).compositeOver(Color.White)
 
@@ -105,9 +123,8 @@ private val MarkGlyph = 24.dp
 /** Gap between the reflection's start and the caption (4 + 36 = [CaptionTopBelowCover]). */
 private val CaptionGap = CaptionTopBelowCover - ReflectionGap
 private val DotsGap = 12.dp
-private val ScanGap = 16.dp
-private val ScanHeight = 48.dp
-private val ScanMinWidth = 112.dp
+private val ButtonHeight = 48.dp
+private val ButtonMinWidth = 112.dp
 
 /** The group's centre sits at this fraction of the height between the top bar and the bottom. */
 private const val OpticalCentre = 0.46f
@@ -120,7 +137,7 @@ private val PanelShape = RoundedCornerShape(20.dp)
 
 /**
  * The home screen: a quiet Cover Flow browser over the 3D scene. Tap the centre cover to tune
- * in ([onTuneIn] with its index), pull down to refresh, Scan to sweep the dial. The on-air bar
+ * in ([onTuneIn] with its index), long-press for station options, pull down to refresh. The on-air bar
  * is pinned above the navigation bar while a station is on air.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,7 +147,6 @@ fun HomeScreen(
     accent: Color,
     onCentredIndexChange: (Int) -> Unit,
     onTuneIn: (Int) -> Unit,
-    onScan: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPlayer: () -> Unit,
@@ -166,7 +182,7 @@ fun HomeScreen(
                     )
                 }
             ) {
-                Browser(state, accent, onCentredIndexChange, onTuneIn, onScan, onCentreCoverBounds, onStationOptions)
+                Browser(state, accent, onCentredIndexChange, onTuneIn, onCentreCoverBounds, onStationOptions)
             }
         } else {
             Box(
@@ -191,26 +207,6 @@ fun HomeScreen(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(start = BarMargin, end = BarMargin, bottom = BarMargin)
-            )
-        }
-        // Scan: tap anywhere to stay. Covers everything (Stop, covers, bar) so no tap can tune or
-        // move a cover mid-scan; the caller stops the scan and centres the playing station.
-        if (state.scanning) {
-            val stay by rememberUpdatedState(onScan)
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        // Any touch, tap or swipe, means "stay"; the gesture is eaten so nothing below acts.
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false).consume()
-                            stay()
-                        }
-                    }
-                    .semantics {
-                        contentDescription = "Scanning"
-                        onClick(label = "Stay on this station") { stay(); true }
-                    }
             )
         }
     }
@@ -248,7 +244,7 @@ private fun TopBar(onOpenSettings: () -> Unit) {
 /**
  * Cover Flow plus the caption group, placed as one group whose centre sits at [OpticalCentre]
  * of the space between the top bar and the bottom (kept clear of the on-air bar), with the
- * caption fade running from the cover's bottom edge to the bottom of the screen.
+ * caption fade running from the cover's bottom edge to [CaptionFadeTail] below the page dots.
  */
 @Composable
 private fun Browser(
@@ -256,7 +252,6 @@ private fun Browser(
     accent: Color,
     onCentredIndexChange: (Int) -> Unit,
     onTuneIn: (Int) -> Unit,
-    onScan: () -> Unit,
     onCentreCoverBounds: (Rect) -> Unit,
     onStationOptions: (Int) -> Unit
 ) {
@@ -277,17 +272,22 @@ private fun Browser(
             )
             Box(
                 Modifier.drawWithCache {
-                    val rampStart = (CaptionFadeStart.toPx() / size.height).coerceIn(0f, 0.98f)
-                    val rampEnd = (CaptionFadeRampEnd.toPx() / size.height).coerceIn(rampStart + 0.01f, 0.99f)
+                    // The box spans cover edge -> dots bottom + tail (see the layout below), so the
+                    // hold ends CaptionFadeTail above its bottom. Same stops as captionFadeAlpha.
+                    val h = size.height
+                    val rampStart = (CaptionFadeStart.toPx() / h).coerceIn(0f, 0.97f)
+                    val rampEnd = (CaptionFadeRampEnd.toPx() / h).coerceIn(rampStart + 0.01f, 0.98f)
+                    val holdEnd = ((h - CaptionFadeTail.toPx()) / h).coerceIn(rampEnd, 0.99f)
                     val brush = Brush.verticalGradient(
                         rampStart to Color.Transparent,
                         rampEnd to CaptionFadeColor.copy(alpha = CaptionFadeMinAlpha),
-                        1f to CaptionFadeColor.copy(alpha = CaptionFadeBottomAlpha)
+                        holdEnd to CaptionFadeColor.copy(alpha = CaptionFadeMinAlpha),
+                        1f to Color.Transparent
                     )
                     onDrawBehind { drawRect(brush) }
                 }
             )
-            CaptionGroup(state, accent, onScan, onChoosePlaylist = { onTuneIn(state.centredIndex) })
+            CaptionGroup(state, accent, onChoosePlaylist = { onTuneIn(state.centredIndex) })
         },
         modifier = Modifier
             .fillMaxSize()
@@ -305,7 +305,9 @@ private fun Browser(
         val ideal = areaTop + ((areaBottom - areaTop) * OpticalCentre).roundToInt() - groupH / 2
         val y = ideal.coerceAtMost(areaBottom - barRoom - groupH).coerceAtLeast(areaTop)
         val fadeTop = y + flow.height
-        val fade = measurables[1].measure(Constraints.fixed(w, (h - fadeTop).coerceAtLeast(1)))
+        // Only behind the text group: cover edge -> dots bottom (gap + caption), then the tail.
+        val fadeH = gap + caption.height + CaptionFadeTail.roundToPx()
+        val fade = measurables[1].measure(Constraints.fixed(w, fadeH.coerceAtLeast(1)))
         layout(w, h) {
             flow.place(0, y)
             fade.place(0, fadeTop)
@@ -315,7 +317,7 @@ private fun Browser(
 }
 
 @Composable
-private fun CaptionGroup(state: HomeUiState, accent: Color, onScan: () -> Unit, onChoosePlaylist: () -> Unit) {
+private fun CaptionGroup(state: HomeUiState, accent: Color, onChoosePlaylist: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -348,8 +350,6 @@ private fun CaptionGroup(state: HomeUiState, accent: Color, onScan: () -> Unit, 
         }
         Spacer(Modifier.height(DotsGap))
         PageDots(state.items.size, state.centredIndex, accent)
-        Spacer(Modifier.height(ScanGap))
-        AccentButton(if (state.scanning) "Stop" else "Scan", accent, onScan)
     }
 }
 
@@ -375,7 +375,7 @@ private fun PageDots(count: Int, current: Int, accent: Color) {
     }
 }
 
-/** 48 dp pill outlined in the accent: Scan, and the single action of each message state. */
+/** 48 dp pill outlined in the accent: the single action of each message state. */
 @Composable
 private fun AccentButton(label: String, accent: Color, onClick: () -> Unit) {
     OutlinedButton(
@@ -384,8 +384,8 @@ private fun AccentButton(label: String, accent: Color, onClick: () -> Unit) {
         border = BorderStroke(1.dp, accent),
         contentPadding = PaddingValues(horizontal = Kf.Space.x6),
         modifier = Modifier
-            .height(ScanHeight)
-            .widthIn(min = ScanMinWidth)
+            .height(ButtonHeight)
+            .widthIn(min = ButtonMinWidth)
     ) {
         Text(label, style = Kf.Type.Label13, color = Kf.Ink100)
     }

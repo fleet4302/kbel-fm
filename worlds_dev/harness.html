@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>KBEL worlds harness</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #050507; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 8px; bottom: 8px; font: 11px/1.5 ui-monospace, Menlo, monospace; color: #dfe6f0;
+    background: rgba(8, 10, 14, 0.72); padding: 6px 8px; border-radius: 6px; max-width: 94vw; }
+  #hud button, #hud select { font: inherit; margin: 2px 2px 0 0; }
+</style>
+</head>
+<body>
+<!--
+  Dev harness: loads the built bundle exactly the way the app page does (same two classic scripts, same
+  URL parameters, same window entry points) and adds a small control strip.
+  Serve the repo root over http (python3 -m http.server) and open worlds_dev/harness.html?theme=lounge_light
+  Build first: bash tools/build_worlds.sh   (add hud=0 to hide the strip)
+-->
+<script src="../app/src/main/assets/kunt_fm_boombox_data.js"></script>
+<script src="../app/src/main/assets/worlds.bundle.js"></script>
+<div id="hud"></div>
+<script>
+(function () {
+  var hud = document.getElementById('hud');
+  if (new URLSearchParams(location.search).get('hud') === '0') { hud.remove(); return; }
+  var stat = document.createElement('div');
+  hud.appendChild(stat);
+  function btn(label, fn) { var b = document.createElement('button'); b.textContent = label; b.onclick = fn; hud.appendChild(b); }
+  var sel = document.createElement('select');
+  ['lounge_auto'].concat(KbelWorlds.ids).forEach(function (id) { var o = document.createElement('option'); o.textContent = id; sel.appendChild(o); });
+  sel.onchange = function () { setVisualTheme(sel.value); };
+  hud.appendChild(sel);
+  btn('talk', function () { setRadioVisualState('talk'); });
+  btn('music', function () { setRadioVisualState('music'); });
+  btn('pulse', function () { handoverPulse(); });
+  btn('fast day', function () { this.on = !this.on; setAcceleratedCycle(this.on); });
+  btn('dark', function () { setSystemDark(true); });
+  btn('light', function () { setSystemDark(false); });
+  ['high', 'mid', 'low'].forEach(function (q) { btn(q, function () { KbelWorlds.setQuality(q); }); });
+  var last = performance.now(), frames = 0, lastFrames = 0;
+  setInterval(function () {
+    var i = KbelWorlds.info(), now = performance.now();
+    var fps = ((i.frames - lastFrames) * 1000 / (now - last)).toFixed(0);
+    last = now; lastFrames = i.frames;
+    stat.textContent = i.world + ' | ' + fps + ' fps | tier ' + i.tier + ' dpr ' + i.dpr + ' | ' + i.calls + ' calls ' +
+      Math.round(i.triangles / 1000) + 'k tris | geo ' + i.geometries + ' tex ' + i.textures + ' | ' +
+      i.hour.toFixed(2) + 'h ' + i.mode + ' pulse ' + i.pulse.toFixed(2);
+  }, 1000);
+})();
+</script>
+</body>
+</html>

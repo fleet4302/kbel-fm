@@ -1,15 +1,17 @@
-"""Render a GLB with the app's Three.js 0.149 in headless Chrome (SwiftShader).
+"""Render a GLB with the app's Three.js (the r182 in worlds_src/node_modules) in headless Chrome (SwiftShader).
 
 Usage: python3 tools/tests/preview_glb.py <file.glb> <out_prefix> [--lit-letters]
 
 Writes <out_prefix>_front.png and <out_prefix>_three_quarter.png (960x600) plus
 96 px wide copies (<name>_96.png) for the small-size read test. The GLB is
-embedded as base64 (no fetch of file://). --lit-letters raises every
+embedded as base64 (no fetch of file://); three and its GLTFLoader are bundled for the page with the
+same esbuild that builds the app's worlds bundle (run `npm install` in worlds_src once). --lit-letters raises every
 LetterAmber* material's emissive to #FFB347 so the letters can be judged;
 the GLB itself ships them dark.
 """
 import base64
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -17,16 +19,22 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-ASSETS = os.path.join(ROOT, "app", "src", "main", "assets")
+SRC = os.path.join(ROOT, "worlds_src")
+ENTRY = ("import * as T from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';"
+         "window.THREE = Object.assign({}, T, { GLTFLoader });")
+
+
+def bundle_three(out):
+    """three + GLTFLoader as one classic script (module scripts cannot load from file://)."""
+    subprocess.run([os.path.join(SRC, "node_modules", ".bin", "esbuild"), "--bundle", "--format=iife", "--minify",
+                    "--log-level=warning", "--outfile=" + out], input=ENTRY, text=True, cwd=SRC, check=True)
 
 PAGE = """<!DOCTYPE html><html><head><style>html,body{margin:0;background:#20242a}</style>
-<script src="file://%(three)s"></script><script src="file://%(loader)s"></script></head><body>
+<script src="file://%(three)s"></script></head><body>
 <script>
 const W = 960, H = 600, LIT = %(lit)s;
 const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
 renderer.setSize(W, H);
-renderer.outputEncoding = THREE.sRGBEncoding;
-renderer.physicallyCorrectLights = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
@@ -77,8 +85,9 @@ def main(argv):
     lit = "--lit-letters" in argv
     with open(glb, "rb") as f:
         glb_b64 = base64.b64encode(f.read()).decode("ascii")
-    html = PAGE % {"three": os.path.join(ASSETS, "three.min.js"),
-                   "loader": os.path.join(ASSETS, "GLTFLoader.js"),
+    three_js = os.path.join(tempfile.mkdtemp(), "three_preview.js")
+    bundle_three(three_js)
+    html = PAGE % {"three": three_js,
                    "lit": "true" if lit else "false", "glb": glb_b64}
     with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as tmp:
         tmp.write(html)
@@ -105,6 +114,7 @@ def main(argv):
             print("wrote", path)
         browser.close()
     os.unlink(tmp.name)
+    os.unlink(three_js)
     for e in errors:
         print("page error:", e)
     return 1 if errors else 0

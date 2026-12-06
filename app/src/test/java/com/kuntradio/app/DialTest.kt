@@ -4,7 +4,6 @@ import com.kuntradio.app.ui.design.DialStation
 import com.kuntradio.app.ui.design.dialStations
 import com.kuntradio.app.ui.design.nearestStation
 import com.kuntradio.app.ui.design.parseFrequency
-import com.kuntradio.app.ui.design.scanOrder
 import com.kuntradio.app.ui.design.stepReadout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -51,10 +50,4 @@ class DialTest {
 
     private val dial = listOf(DialStation(1, 88.5f), DialStation(0, 92.1f), DialStation(2, 99.9f))
 
-    @Test fun scanOrderOneLapEndingOnStart() = assertEquals(listOf(2, 1, 0), scanOrder(dial, 0))
-    @Test fun scanOrderFromFirst() = assertEquals(listOf(0, 2, 1), scanOrder(dial, 1))
-    @Test fun scanOrderFromLastWraps() = assertEquals(listOf(1, 0, 2), scanOrder(dial, 2))
-    @Test fun scanOrderSingle() = assertEquals(listOf(5), scanOrder(listOf(DialStation(5, 90.1f)), 5))
-    @Test fun scanOrderEmpty() = assertEquals(emptyList<Int>(), scanOrder(emptyList(), 0))
-    @Test fun scanOrderUnknownStartVisitsAllFromFirst() = assertEquals(listOf(1, 0, 2), scanOrder(dial, 9))
 }

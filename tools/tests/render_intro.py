@@ -1,21 +1,25 @@
-"""Headless render test for the boombox startup intro in xmb_bg.html.
+"""Headless render test for the boombox startup intro in xmb_bg.html (worlds v2 engine).
 
-Runs headless Chrome (SwiftShader WebGL) through Playwright against the real WebView page.
+Runs headless Chrome (SwiftShader WebGL) through Playwright against the real WebView page, loaded
+from file:// exactly as the app loads it.
 
-Pass 1  frames: themes forest, lounge, hell at 412x915 (plus forest at 915x412 and 360x1000),
+Pass 1  frames: lounge_dark and lounge_light at 412x915 (plus lounge_dark at 915x412 and 360x1000),
         ?introT = 0.3, 0.8, 1.2, 1.6, 2.2, 2.8. Saves a PNG of each, fails on any console or
         page error, on a PNG under 20 KB, or when the radio is missing from the frame (each frame
         is compared with a skipIntro=1 render made under the same frozen clock).
-Pass 2  data script blocked (a missing model): forest plays the whole intro with no errors and
-        still delivers every cue.
+Pass 2  data script blocked (a missing model): the whole intro plays with no errors and still
+        delivers every cue.
 Pass 3  skipIntro=1 with a recording window.KuntIntro injected before load: zero cues in 1 s.
 Pass 4  normal start: every cue arrives once, in order.
 Pass 5  window.skipIntro() mid-intro: no further cues, no errors; bad setIntroLanding args ignored.
-Pass 6  boombox_intro.js guards on a bare page: a zero-size renderer or a bad camera aspect never
-        puts NaN/Infinity into the radio's transform; setLanding ignores non-number arguments.
+Pass 6  the intro module's guards on a bare page: a zero-size or non-finite canvas size never puts
+        NaN/Infinity into the radio's transform; setLanding ignores non-number arguments.
+Pass 7  ?theme= builds that world first and only that world; ids without a v2 world, the old
+        `lounge` id and unknown ids land in a lounge; setVisualTheme still switches afterwards.
 
-The page clock is Playwright's fake clock, paused, so frames are deterministic; Math.random is
-seeded so the worlds' random layouts match between the intro and reference renders.
+The page clock is Playwright's fake clock, paused, so frames are deterministic. Pages run at the low
+quality tier (q=low): SwiftShader is slow and these passes test behaviour, not looks (the look is
+covered by worlds_dev/shot.py stills and tools/tests/render_worlds.py).
 
 Usage: python3 tools/tests/render_intro.py [--out DIR] [--only 1,2,...]
 Exit code 0 when every pass is clean.
@@ -35,40 +39,26 @@ DATA_SCRIPT = "kunt_fm_boombox_data.js"
 OUT = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else os.path.join(ROOT, "build", "render_intro")
 
 TIMES = [0.3, 0.8, 1.2, 1.6, 2.2, 2.8]
-CONFIGS = [("forest", 412, 915), ("lounge", 412, 915), ("hell", 412, 915),
-           ("forest", 915, 412), ("forest", 360, 1000)]
+CONFIGS = [("lounge_dark", 412, 915), ("lounge_light", 412, 915),
+           ("lounge_dark", 915, 412), ("lounge_dark", 360, 1000)]
+FIRST = CONFIGS[0][0]
+Q = "&q=low"                 # quality tier for every page of this test
 HOUR = 10.5
 MIN_PNG_BYTES = 20 * 1024
-SETTLE_MS = 400              # fake-clock time run after load before a frame is taken
+SETTLE_MS = 900              # fake-clock time run after load before a frame is taken
 ALL_CUES = ["display", "letter0", "letter1", "letter2", "letter3", "letter4", "letter5",
             "tuned", "handoff", "done"]
 CLOCK_START = 1764950400000  # fixed epoch ms for the fake clock
 
 SEEDED = r"""
 (function () {
-  let s = 1;
-  function seed(n) { s = (n >>> 0) || 1; }
-  function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
-  Math.random = function () { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
-  // Reseed before every world build, so extra objects made elsewhere (three's UUIDs also draw
-  // from Math.random) cannot shift a world's random layout.
-  let worlds;
-  Object.defineProperty(window, "KuntWorlds", {
-    configurable: true,
-    get() { return worlds; },
-    set(v) {
-      worlds = new Proxy(v, { set(t, k, fn) {
-        t[k] = typeof fn === "function" ? function () { seed(hash("world:" + String(k))); return fn.apply(this, arguments); } : fn;
-        return true;
-      } });
-    }
-  });
-  // The fake clock still drifts a few ms while the page loads: read 0 until the first frame.
-  let frame = 0, started = false;
+  // The worlds are seeded by themselves; only the clock needs pinning. The fake clock still drifts a
+  // few ms while the page loads: read 0 until the first frame.
+  let started = false;
   const now = performance.now.bind(performance);
   performance.now = function () { return started ? now() : 0; };
   const raf = window.requestAnimationFrame.bind(window);
-  window.requestAnimationFrame = function (cb) { return raf(function (t) { started = true; seed(hash("frame:" + (frame++))); cb(t); }); };
+  window.requestAnimationFrame = function (cb) { return raf(function (t) { started = true; cb(t); }); };
 })();
 """
 
@@ -97,7 +87,9 @@ class Page:
             self.page.route("**/" + DATA_SCRIPT, lambda route: route.abort())
 
     def _console(self, m):
-        if m.type != "error":
+        if m.type != "error" and not (m.type == "warning" and "failed" in m.text):
+            return
+        if "GL Driver Message" in m.text:
             return
         url = (m.location or {}).get("url", "")
         # The blocked data script's own load failure is the condition under test, not an error.
@@ -106,7 +98,8 @@ class Page:
         self.errors.append("console error: %s (%s)" % (m.text, url))
 
     def goto(self, query):
-        self.page.goto(PAGE + "?" + query, timeout=240000)
+        self.page.goto(PAGE + "?" + query + Q, timeout=240000)
+        self.page.wait_for_function("window.KbelWorlds && window.KbelWorlds.info", timeout=240000)
 
     def run(self, ms):
         self.page.clock.run_for(ms)
@@ -171,7 +164,7 @@ def pass_frames(browser, failures):
                 problems.append(r)
             print("  %-34s %7d B  %s" % (name, nbytes, "ok" if not problems else "FAIL"), flush=True)
             failures += ["%s: %s" % (name, p) for p in problems]
-            if theme == "forest" and size == "412x915":
+            if theme == FIRST and size == "412x915":
                 sheet.append(path)
     if len(sheet) == len(TIMES):
         imgs = [Image.open(p).convert("RGB") for p in sheet]
@@ -184,10 +177,10 @@ def pass_frames(browser, failures):
 
 def pass_data_blocked(browser, failures):
     pg = Page(browser, 412, 915, block_data=True)
-    pg.goto("theme=forest&hour=%s" % HOUR)
+    pg.goto("theme=%s&hour=%s" % (FIRST, HOUR))
     pg.run(3600)
     cues = pg.cues()
-    pg.shot(os.path.join(OUT, "task3_forest_nodata_after.png"))
+    pg.shot(os.path.join(OUT, "task3_nodata_after.png"))
     problems = list(pg.errors)
     if cues != ALL_CUES:
         problems.append("cues without the model were %s" % cues)
@@ -198,7 +191,7 @@ def pass_data_blocked(browser, failures):
 
 def pass_skip_param(browser, failures):
     pg = Page(browser, 412, 915, fake_clock=False)
-    pg.goto("theme=forest&hour=%s&skipIntro=1" % HOUR)
+    pg.goto("theme=%s&hour=%s&skipIntro=1" % (FIRST, HOUR))
     pg.page.wait_for_timeout(1000)
     cues = pg.cues()
     problems = list(pg.errors)
@@ -211,7 +204,7 @@ def pass_skip_param(browser, failures):
 
 def pass_cue_order(browser, failures):
     pg = Page(browser, 412, 915)
-    pg.goto("theme=forest&hour=%s" % HOUR)
+    pg.goto("theme=%s&hour=%s" % (FIRST, HOUR))
     pg.run(3600)
     cues = pg.cues()
     problems = list(pg.errors)
@@ -224,7 +217,7 @@ def pass_cue_order(browser, failures):
 
 def pass_skip_call(browser, failures):
     pg = Page(browser, 412, 915)
-    pg.goto("theme=forest&hour=%s" % HOUR)
+    pg.goto("theme=%s&hour=%s" % (FIRST, HOUR))
     problems = []
     if not pg.page.evaluate("typeof window.skipIntro === 'function' && typeof window.setIntroLanding === 'function'"):
         problems.append("window.skipIntro / window.setIntroLanding missing")
@@ -247,45 +240,38 @@ def pass_skip_call(browser, failures):
 
 
 GUARD_PAGE = """<!DOCTYPE html><html><body>
-<script src="%(A)s/three.min.js"></script><script src="%(A)s/GLTFLoader.js"></script>
-<script src="%(A)s/kunt_fm_boombox_data.js"></script><script src="%(A)s/boombox_intro.js"></script>
+<script>window.KBEL_WORLDS_NO_AUTOSTART = true;</script>
+<script src="%(A)s/kunt_fm_boombox_data.js"></script><script src="%(A)s/worlds.bundle.js"></script>
 <script>
+const THREE = KbelWorlds.THREE;
 const renderer = new THREE.WebGLRenderer();
 renderer.setSize(412, 915, false);
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(54, 412 / 915, 0.1, 95);
-camera.position.set(0, 0.25, 6.0);
-const intro = KuntBoomboxIntro.create(THREE, scene, renderer);
-const group = () => scene.getObjectByName("KuntBoomboxIntro");
-window.ready = () => !!(group() && group().children.length);
+const intro = KbelWorlds.Intro.create(renderer);
+const group = intro.group;
+window.ready = () => intro.ready && group.children.length > 0;
 function finite() {
-  const g = group();
-  g.updateMatrixWorld(true);
-  return g.matrixWorld.elements.every(Number.isFinite);
+  group.updateMatrixWorld(true);
+  return group.matrixWorld.elements.every(Number.isFinite);
 }
 window.guardChecks = function () {
   const out = [];
-  for (const a of [0, NaN, Infinity, -1]) {
-    camera.aspect = a;
-    intro.update(1.0, camera);
-    if (!finite() || group().visible) out.push("aspect " + a + " reached the transform");
+  for (const [w, h] of [[412, 0], [0, 915], [0, 0], [NaN, 915], [412, Infinity], [-1, 915]]) {
+    intro.update(1.0, w, h);
+    if (!finite() || group.visible) out.push("canvas size " + w + "x" + h + " reached the transform");
   }
-  camera.aspect = 412 / 915;
-  renderer.setSize(0, 0, false);
-  intro.update(2.9, camera);
-  if (!finite() || group().visible) out.push("zero-size renderer reached the transform");
-  renderer.setSize(412, 915, false);
-  intro.update(1.0, camera);
-  if (!finite() || !group().visible) out.push("valid update after the guards did not show the radio");
-  intro.update(2.99, camera);
-  const p0 = group().position.clone();
+  intro.update(1.0, 412, 915);
+  if (!finite() || !group.visible) out.push("valid update after the guards did not show the radio");
+  intro.update(2.99, 412, 915);
+  const p0 = group.position.clone();
   intro.setLanding(null, undefined, null);
   intro.setLanding("12", true, [5]);
-  intro.update(2.99, camera);
-  if (!finite() || group().position.distanceTo(p0) > 1e-9) out.push("setLanding accepted a non-number");
+  intro.update(2.99, 412, 915);
+  if (!finite() || group.position.distanceTo(p0) > 1e-9) out.push("setLanding accepted a non-number");
   intro.setLanding(200, 400, 60);
-  intro.update(2.99, camera);
-  if (group().position.distanceTo(p0) < 1e-3) out.push("setLanding(200, 400, 60) did not move the landing");
+  intro.update(2.99, 412, 915);
+  if (group.position.distanceTo(p0) < 1e-3) out.push("setLanding(200, 400, 60) did not move the landing");
+  const t = KbelWorlds.Intro.timeline(1.0), legacy = window.KuntBoomboxIntro.timeline(1.0);
+  if (JSON.stringify(t) !== JSON.stringify(legacy)) out.push("window.KuntBoomboxIntro.timeline differs from the module");
   return out;
 };
 </script></body></html>"""
@@ -304,8 +290,39 @@ def pass_guards(browser, failures):
         problems += pg.errors
         pg.close()
         os.unlink(f.name)
-    print("  boombox_intro.js guards: %s" % ("ok" if not problems else "FAIL"), flush=True)
+    print("  intro guards: %s" % ("ok" if not problems else "FAIL"), flush=True)
     failures += ["guards: " + p for p in problems]
+
+
+def pass_first_world(browser, failures):
+    """The page builds the world from ?theme= first and only that one; ids without a world land in a lounge."""
+    cases = [("theme=lounge_dark&skipIntro=1", ["lounge_dark"]), ("theme=lounge_light", ["lounge_light"]),
+             ("theme=lounge&skipIntro=1&dark=0", ["lounge_dark"]),
+             ("theme=lounge_auto&skipIntro=1&dark=1", ["lounge_dark"]),
+             ("theme=lounge_auto&skipIntro=1&dark=0", ["lounge_light"]),
+             ("theme=forest&skipIntro=1&dark=1", ["forest"]), ("theme=night_drive&skipIntro=1&dark=0", ["night_drive"]),
+             ("theme=hell&skipIntro=1&dark=0", ["lounge_light"]), ("theme=rooftop&skipIntro=1&dark=1", ["lounge_dark"]),
+             ("theme=bogus&skipIntro=1&dark=1", ["lounge_dark"]), ("theme=__proto__&skipIntro=1&dark=1", ["lounge_dark"]),
+             ("skipIntro=1&dark=0", ["lounge_light"])]
+    problems = []
+    for query, want in cases:
+        pg = Page(browser, 300, 660, fake_clock=False)
+        pg.goto(query + "&hour=%s" % HOUR)
+        pg.page.wait_for_timeout(300)
+        built = pg.page.evaluate("window.KbelWorlds.info().built")
+        if built != want:
+            problems.append("%s built %s, expected %s" % (query, built, want))
+        if query == "theme=lounge_light":
+            # The later Android theme switch still works on top of the first world.
+            pg.page.evaluate("window.setVisualTheme('lounge_dark')")
+            pg.page.wait_for_timeout(200)
+            built = pg.page.evaluate("window.KbelWorlds.info().built")
+            if built != ["lounge_light", "lounge_dark"]:
+                problems.append("setVisualTheme('lounge_dark') after lounge_light built %s" % built)
+        problems += ["%s: %s" % (query, e) for e in pg.errors]
+        pg.close()
+    print("  first world follows ?theme=: %s" % ("ok" if not problems else "FAIL"), flush=True)
+    failures += ["first world: " + p for p in problems]
 
 
 def main():
@@ -313,7 +330,8 @@ def main():
     failures = []
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
-        passes = [pass_frames, pass_data_blocked, pass_skip_param, pass_cue_order, pass_skip_call, pass_guards]
+        passes = [pass_frames, pass_data_blocked, pass_skip_param, pass_cue_order, pass_skip_call, pass_guards,
+                  pass_first_world]
         only = [int(x) for x in sys.argv[sys.argv.index("--only") + 1].split(",")] if "--only" in sys.argv else None
         for i, fn in enumerate(passes, 1):
             if only and i not in only:

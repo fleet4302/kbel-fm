@@ -1,8 +1,9 @@
 package com.kuntradio.app.ui
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import com.kuntradio.app.radio.RadioUiState
 import com.kuntradio.app.ui.design.Kf
 import com.kuntradio.app.ui.screens.home.HomeScreen
 import com.kuntradio.app.ui.screens.home.homeUiState
+import com.kuntradio.app.ui.screens.home.rememberAnimationsEnabled
 import com.kuntradio.app.ui.screens.player.PlayerScreen
 import com.kuntradio.app.ui.screens.player.playerUiState
 import com.kuntradio.app.ui.screens.player.previewPending
@@ -59,19 +61,18 @@ fun AppRoot(
     val context = LocalContext.current
     val browse by viewModel.browse.collectAsStateWithLifecycle()
     val focusedShowId by viewModel.focusedShowId.collectAsStateWithLifecycle()
-    val scanning by viewModel.scanning.collectAsStateWithLifecycle()
     val showPlayer by viewModel.showPlayer.collectAsStateWithLifecycle()
     val playerFromCover by viewModel.playerFromCover.collectAsStateWithLifecycle()
     val selections by viewModel.selections.collectAsStateWithLifecycle()
     val sheet by viewModel.sheet.collectAsStateWithLifecycle()
     val tuning by viewModel.tuning.collectAsStateWithLifecycle()
 
-    val accent = Kf.accentFor(selectedTheme)
+    val accent = Kf.accentFor(selectedTheme, isSystemInDarkTheme())
     val focusedIndex = browse.coverIndexOf(focusedShowId) ?: 0
-    val home = homeUiState(libraryState.copy(shows = browse.covers), stations, radioState, isLoggedIn, focusedIndex, scanning)
+    val home = homeUiState(libraryState.copy(shows = browse.covers), stations, radioState, isLoggedIn, focusedIndex)
     var coverBounds by remember { mutableStateOf<Rect?>(null) }
 
-    // The 3D scene swings its dial whenever the centred cover moves (user, scan or retune).
+    // The 3D scene swings its dial whenever the centred cover moves (user or retune).
     val dialStep by rememberUpdatedState(onDialStep)
     var lastFocused by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(home.centredIndex, home.items.size) {
@@ -82,14 +83,25 @@ fun AppRoot(
         lastFocused = home.centredIndex
     }
 
-    // Scan: Back means "stay" too; leaving the app stops scanning on the station that plays.
-    BackHandler(enabled = scanning) { viewModel.stopScan() }
+    // Leaving the app stops every tuning static (and a tune still waiting for its episodes).
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onAppStopped() }
 
-    // Home fades out while the player is up (its cover flies into the player's artwork), back after.
+    // Home fades out while the player opens (its cover flies into the player's artwork). On close it
+    // fades back in from the moment the player's close animation starts, over the same 200 ms, so
+    // the two cross-fade (F7). Its easing starts fast while the player's starts slow: no frame shows
+    // neither. Animations off: both cut.
+    // Keyed on showPlayer: resets in the same composition that opens or removes the player, so a
+    // quick reopen can never inherit a stale "closing" and leave home visible under it.
+    var playerClosing by remember(showPlayer) { mutableStateOf(false) }
+    val shown = homeShown(showPlayer, playerClosing)
+    val animationsOn = rememberAnimationsEnabled()
     val homeAlpha by animateFloatAsState(
-        targetValue = if (showPlayer) 0f else 1f,
-        animationSpec = if (showPlayer) tween(320, easing = FastOutSlowInEasing) else tween(200, easing = FastOutLinearInEasing),
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = when {
+            !animationsOn -> snap()
+            shown -> tween(200, easing = LinearOutSlowInEasing)
+            else -> tween(320, easing = FastOutSlowInEasing)
+        },
         label = "home_alpha"
     )
 
@@ -106,7 +118,6 @@ fun AppRoot(
                 accent = accent,
                 onCentredIndexChange = viewModel::setFocusedIndex,
                 onTuneIn = viewModel::tuneIn,
-                onScan = { if (scanning) viewModel.stopScan() else viewModel.startScan() },
                 onRefresh = viewModel::refreshProfileAndLibrary,
                 onOpenSettings = onOpenSettings,
                 onOpenPlayer = { viewModel.openPlayer(fromCover = false) },
@@ -151,7 +162,8 @@ fun AppRoot(
                 onOpenEpisodes = { viewModel.openSheetForActive(SheetKind.EPISODES) },
                 onOpenPlaylists = { viewModel.openSheetForActive(SheetKind.PLAYLISTS) },
                 onOpenPacing = { viewModel.openSheetForActive(SheetKind.PACING) },
-                onOpenSettings = onOpenSettings
+                onOpenSettings = onOpenSettings,
+                onClosing = { playerClosing = true }
             )
         }
 
@@ -181,12 +193,17 @@ fun AppRoot(
                         )
                     }
                     SheetKind.PLAYLISTS -> PlaylistSheet(
-                        playlists = libraryState.playlists,
+                        // The saved playlist is listed (first) even when the library list lacks it.
+                        playlists = playlistsForPicker(libraryState.playlists, saved),
                         currentPlaylistId = selections.playlists[showId]?.id ?: live?.playlistId ?: saved?.playlistId,
                         accent = accent,
                         onPick = { viewModel.pickPlaylist(req, it) },
                         onDismiss = viewModel::dismissSheet,
-                        showName = showName
+                        // A saved station keeps its call sign whatever the playlist; a new one previews it.
+                        callSignFor = if (saved != null) null else { pl ->
+                            stationCallSign(null, generateRadioCallSign(showName, pl.name), stations.map { it.name })
+                        },
+                        title = if (req.origin == SheetOrigin.TUNE_IN) "Choose a playlist" else "Pair a playlist"
                     )
                     SheetKind.PACING -> PacingSheet(
                         values = pacing,

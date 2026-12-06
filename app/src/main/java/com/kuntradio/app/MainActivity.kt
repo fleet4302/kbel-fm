@@ -24,6 +24,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -212,6 +213,9 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
             mode = radioState.mode,
             theme = selectedTheme,
             acceleratedCycle = acceleratedCycle,
+            systemDark = isSystemInDarkTheme(),
+            handoverCount = radioState.handoverCount,
+            handoverAtMs = radioState.handoverAtMs,
             dialStepSignal = dialSignal,
             modifier = Modifier.fillMaxSize(),
             skipIntro = skipWebIntro,

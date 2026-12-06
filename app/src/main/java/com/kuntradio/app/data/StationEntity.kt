@@ -22,7 +22,7 @@ data class StationEntity(
     val playlistUri: String,
     val playlistName: String,
     val playlistImageUrl: String?,
-    val minPodcastMinutes: Int = 5,
+    val minPodcastMinutes: Int = 2,   // v3.5.1 F5 (was 5); Kotlin default only, not a schema change
     val maxPodcastMinutes: Int = 10,
     val minSongsPerBreak: Int = 1,
     val maxSongsPerBreak: Int = 3,
