@@ -17,6 +17,7 @@ import com.kuntradio.app.ui.screens.player.frequencyAfterDrag
 import com.kuntradio.app.ui.screens.player.isLongTick
 import com.kuntradio.app.ui.screens.player.lastTickIndex
 import com.kuntradio.app.ui.screens.player.neighbourStationIndex
+import com.kuntradio.app.ui.screens.player.newStationFrequencies
 import com.kuntradio.app.ui.screens.player.settleIndex
 import com.kuntradio.app.ui.screens.player.tickFrequency
 import com.kuntradio.app.ui.screens.player.tickOffsetPx
@@ -211,5 +212,12 @@ class TunerDialMathTest {
         // On timeout the dial drops the pending settle and returns to the tuned station.
         assertNull(reportAfterRelease(dial, null))
         assertEquals(88.5f, tunedFrequency(dial, 2)!!, 0f)
+    }
+
+    @Test fun newStationFrequencies_picksMarkedStationsInDialOrder() {
+        val dial = listOf(DialStation(2, 88.5f), DialStation(0, 92.1f), DialStation(1, 97.3f))
+        assertEquals(listOf(88.5f, 97.3f), newStationFrequencies(dial, setOf(1, 2, 7)).toList())
+        assertEquals(0, newStationFrequencies(dial, emptySet()).size)
+        assertEquals(0, newStationFrequencies(emptyList(), setOf(0)).size)
     }
 }

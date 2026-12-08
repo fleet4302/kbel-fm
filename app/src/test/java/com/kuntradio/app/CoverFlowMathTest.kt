@@ -145,7 +145,7 @@ class CoverFlowMathTest {
     @Test fun showWithoutPlaylistNeedsOne() {
         val s = map(LibraryUiState(shows = listOf(show("a"))))
         assertTrue(s.needsPlaylist)
-        assertEquals("Choose a playlist", s.frequencyLine)
+        assertEquals("Tap to tune in", s.frequencyLine)
     }
 
     @Test fun longShowNameKeptWhole() {

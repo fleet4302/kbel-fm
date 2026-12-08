@@ -161,7 +161,9 @@ fun PlayerScreen(
     onOpenPlaylists: () -> Unit,
     onOpenPacing: () -> Unit,
     onOpenSettings: () -> Unit,
-    onClosing: () -> Unit = {}
+    onClosing: () -> Unit = {},
+    /** Cover indices with an unheard new episode (NEW dot on the dial). */
+    newStationIndices: Set<Int> = emptySet()
 ) {
     val animationsOn = rememberAnimationsEnabled()
     val scope = rememberCoroutineScope()
@@ -306,6 +308,7 @@ fun PlayerScreen(
                 tunedIndex = tunedIndex,
                 accent = accent,
                 glow = { dialGlow.value },
+                newStationIndices = newStationIndices,
                 onDragFrequency = { f ->
                     dragMhz = f
                     if (!closing || f == null) onDialDragging(f)

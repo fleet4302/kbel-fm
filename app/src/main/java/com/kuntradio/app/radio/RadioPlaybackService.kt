@@ -13,6 +13,9 @@ import android.media.AudioManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -60,6 +63,92 @@ class RadioPlaybackService : Service() {
     private var stateJob: Job? = null
 
     /**
+     * Shows the station on car displays / lock screens and takes Next / Previous / Play / Pause when
+     * Android routes media buttons to KBEL FM (usually they go to Spotify, which plays the audio; the
+     * engine then reads Spotify's skip as a station step). Not attached to the on-air notification.
+     */
+    private var mediaSession: MediaSessionCompat? = null
+    private var mediaJob: Job? = null
+
+    private val mediaCallback = object : MediaSessionCompat.Callback() {
+        override fun onSkipToNext() = app.radioEngine.stepStation(1)
+        override fun onSkipToPrevious() = app.radioEngine.stepStation(-1)
+        override fun onPlay() {
+            if (mediaToggleNeeded(play = true, state = app.radioEngine.state.value)) app.radioEngine.togglePlayPause()
+        }
+        override fun onPause() {
+            if (mediaToggleNeeded(play = false, state = app.radioEngine.state.value)) app.radioEngine.togglePlayPause()
+        }
+    }
+
+    /** What the session shows; position ticks are excluded so it only updates on real changes. */
+    private data class MediaKey(val active: Boolean, val playback: MediaPlayback, val title: String, val artist: String)
+
+    private fun startMediaSession() {
+        val session = runCatching { MediaSessionCompat(this, "KBEL FM") }
+            .onFailure { com.kuntradio.app.util.CrashReporter.log("MediaSession failed: ${it.message}") }
+            .getOrNull() ?: return
+        session.setCallback(mediaCallback)
+        mediaSession = session
+        mediaJob = serviceScope.launch {
+            app.radioEngine.state
+                .map { s ->
+                    MediaKey(
+                        active = s.activeStation != null && s.mode != RadioMode.IDLE,
+                        playback = mediaPlayback(s),
+                        title = mediaTitle(s),
+                        artist = mediaArtist(s)
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { key -> applyMediaKey(session, key) }
+        }
+    }
+
+    private fun applyMediaKey(session: MediaSessionCompat, key: MediaKey) {
+        val stateCode = when (key.playback) {
+            MediaPlayback.PLAYING -> PlaybackStateCompat.STATE_PLAYING
+            MediaPlayback.PAUSED -> PlaybackStateCompat.STATE_PAUSED
+            MediaPlayback.STOPPED -> PlaybackStateCompat.STATE_STOPPED
+        }
+        session.setPlaybackState(
+            PlaybackStateCompat.Builder()
+                .setActions(
+                    PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_PLAY or
+                        PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                        PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+                )
+                .setState(
+                    stateCode,
+                    PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN,
+                    if (key.playback == MediaPlayback.PLAYING) 1f else 0f
+                )
+                .build()
+        )
+        session.setMetadata(
+            MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, key.title)
+                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, key.title)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, key.artist)
+                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, key.artist)
+                .build()
+        )
+        if (session.isActive != key.active) session.isActive = key.active
+    }
+
+    private fun releaseMediaSession() {
+        mediaJob?.cancel()
+        mediaJob = null
+        mediaSession?.let { session ->
+            runCatching {
+                session.isActive = false
+                session.release()
+            }
+        }
+        mediaSession = null
+    }
+
+    /**
      * Headphones unplugged / Bluetooth audio lost: pause (never resume) so the programme or a
      * handover in flight does not carry on out of the loudspeaker. Registered while the service is
      * on air (from ACTION_START until onDestroy). A system broadcast, so no permission is needed.
@@ -97,6 +186,7 @@ class RadioPlaybackService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        startMediaSession()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -276,6 +366,7 @@ class RadioPlaybackService : Service() {
 
     override fun onDestroy() {
         unregisterNoisyReceiver()
+        releaseMediaSession()
         serviceScope.cancel()
         super.onDestroy()
     }

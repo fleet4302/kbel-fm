@@ -9,6 +9,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.kuntradio.app.KuntRadioApp
 import com.kuntradio.app.data.StationEntity
+import com.kuntradio.app.data.NewEpisode
+import com.kuntradio.app.data.activeNew
+import com.kuntradio.app.data.showsGainingEntries
+import com.kuntradio.app.ui.screens.feed.episodeFromNew
+import com.kuntradio.app.episodes.NewEpisodeNotifier
+import com.kuntradio.app.ui.screens.feed.newCoverIndices
+import java.time.LocalDate
+import com.kuntradio.app.episodes.shouldRunOpenCheck
 import com.kuntradio.app.radio.RadioMode
 import com.kuntradio.app.radio.RadioPlaybackService
 import com.kuntradio.app.radio.fx.FxGate
@@ -27,6 +35,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +60,8 @@ data class LibraryUiState(
 
 sealed interface UiEvent {
     data class Toast(val message: String) : UiEvent
+    /** A notification's episode is opening: the Settings overlay (which covers sheets) closes. */
+    data object CloseSettings : UiEvent
 }
 
 private val CALL_SIGN_STOP_WORDS = setOf(
@@ -83,14 +94,17 @@ fun frequencyForIndex(index: Int): String {
 }
 
 /**
- * The browser's stations: [covers] are the followed shows in dial order ([coverOrder]);
+ * The browser's stations: [covers] are the followed shows in dial order ([coverOrder]), shows with
+ * an unheard new episode first ([newFirstOrder]);
  * [libraryIndex] maps a cover back to its library position (used for a new station's frequency);
  * [dial] holds the covers that are stations, indexed by cover.
  */
 data class Browse(
     val covers: List<SpotifyShow> = emptyList(),
     val libraryIndex: List<Int> = emptyList(),
-    val dial: List<DialStation> = emptyList()
+    val dial: List<DialStation> = emptyList(),
+    /** Cover indices of shows with an unheard new episode (badge on the cover, dot on the dial). */
+    val newIndices: Set<Int> = emptySet()
 ) {
     fun coverIndexOf(showId: String?): Int? =
         showId?.let { id -> covers.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
@@ -108,6 +122,8 @@ data class Selections(
 private const val TUNE_WAIT_MS = 8_000L
 /** How long tune-in waits for a show's episode list. */
 private const val EPISODES_WAIT_MS = 15_000L
+/** How long a notification's episode link waits for the library and the episode list (cold start). */
+private const val EPISODE_LINK_WAIT_MS = 20_000L
 
 class KuntRadioViewModel(application: Application, private val savedState: SavedStateHandle) : AndroidViewModel(application) {
     private val app = application as KuntRadioApp
@@ -120,6 +136,7 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     val acceleratedCycle = app.settingsStore.acceleratedCycle
     val introFeedbackEnabled = app.settingsStore.introFeedbackEnabled
     val sweepersEnabled = app.settingsStore.sweepersEnabled
+    val newEpisodeAlerts = app.settingsStore.newEpisodeAlerts
 
     val stations: StateFlow<List<StationEntity>> = app.database.stationDao()
         .observeStations()
@@ -128,16 +145,35 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     private val _libraryState = MutableStateFlow(LibraryUiState())
     val libraryState: StateFlow<LibraryUiState> = _libraryState.asStateFlow()
 
-    /** Covers in dial order; recomputed only when the library or the saved stations change. */
-    val browse: StateFlow<Browse> = combine(_libraryState, stations) { lib, sts ->
+    /**
+     * New-episode entries inside the 14-day window (heard ones included), newest first. "Today" and
+     * "now" are read when the store or the library changes (the library refreshes on app open).
+     */
+    val newEpisodes: StateFlow<List<NewEpisode>> = combine(app.newEpisodeStore.state, _libraryState) { st, _ ->
+        activeNew(st, LocalDate.now(), System.currentTimeMillis())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Navigation: the full-screen "New episodes" feed is shown over home. */
+    val showFeed: StateFlow<Boolean> = savedState.getStateFlow(KEY_FEED, false)
+
+    /**
+     * Covers in dial order with shows that have an unheard new episode moved to the front
+     * ([newFirstOrder]); recomputed when the library, the saved stations or the new episodes change.
+     */
+    val browse: StateFlow<Browse> = combine(_libraryState, stations, newEpisodes) { lib, sts, fresh ->
         val savedByShow = sts.groupBy { it.showId }.mapValues { it.value.first() }
-        val order = coverOrder(
-            lib.shows.map { savedByShow[it.id]?.frequencyLabel },
-            lib.shows.map { savedByShow[it.id]?.id },
-            sts.map { it.frequencyLabel }
+        val newShowIds = fresh.filter { !it.heard }.mapTo(HashSet()) { it.showId }
+        val order = newFirstOrder(
+            coverOrder(
+                lib.shows.map { savedByShow[it.id]?.frequencyLabel },
+                lib.shows.map { savedByShow[it.id]?.id },
+                sts.map { it.frequencyLabel }
+            ),
+            lib.shows.map { it.id },
+            newShowIds
         )
         val covers = order.map { lib.shows[it] }
-        Browse(covers, order, coverDial(covers.map { savedByShow[it.id]?.frequencyLabel }))
+        Browse(covers, order, coverDial(covers.map { savedByShow[it.id]?.frequencyLabel }), newCoverIndices(covers, newShowIds))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Browse())
 
     /** The centred cover's show (survives rotation and process recreation). */
@@ -175,6 +211,12 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
 
     val sha1Fingerprint: String by lazy { app.authManager.getAppSha1Fingerprint() }
 
+    /** Elapsed time of the last app-open new-episode check (null = none yet this VM). */
+    private var lastOpenCheckMs: Long? = null
+    private var openCheckJob: Job? = null
+    /** The notification deep link waiting for the library (a newer one replaces it). */
+    private var episodeLinkJob: Job? = null
+
     init {
         if (authState.value.isLoggedIn) {
             refreshProfileAndLibrary()
@@ -190,6 +232,15 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
                 // A handover gap owns the sound: the tuning static stops (the next dial report restarts it).
                 if (st.isHandover && !lastHandover) app.radioFx.stopStatic()
                 lastHandover = st.isHandover
+            }
+        }
+        // A check (app-open or the hourly job) found episodes: those shows' cached lists are stale.
+        viewModelScope.launch {
+            var prev = app.newEpisodeStore.state.value
+            app.newEpisodeStore.state.collect { next ->
+                val gained = showsGainingEntries(prev, next)
+                prev = next
+                if (gained.isNotEmpty()) dropEpisodeCache(gained)
             }
         }
     }
@@ -233,6 +284,21 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         // This session's picks belong to the account that signed out
         _selections.value = Selections()
         clearTuning(_tuning.value)
+        // New-episode state belongs to that account too (disk write: off the main thread)
+        episodeLinkJob?.cancel()
+        episodeLinkJob = null
+        openCheckJob?.cancel()
+        openCheckJob = null
+        lastOpenCheckMs = null
+        // The tap flow's pick belongs to that account too
+        tapFlowPick = null
+        tunedFromSheet = null
+        pickRefetchedShows.clear()
+        // Its posted notifications would deep-link into an empty library: take them down (ids read
+        // from the store before it is cleared)
+        val postedIds = app.newEpisodeStore.state.value.episodes.map { it.episodeId }
+        NewEpisodeNotifier.cancelAll(app, postedIds)
+        viewModelScope.launch(Dispatchers.IO) { app.newEpisodeStore.clear() }
     }
 
     fun reconnectRemote() {
@@ -270,6 +336,73 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
             )
             // Preload episodes for the first show immediately
             loadedShows.firstOrNull()?.let { loadEpisodesForShow(it.id) }
+            // App-open new-episode check once the shows are in (also on pull-to-refresh and login)
+            if (showsRes.isSuccess) runOpenCheck()
+        }
+    }
+
+    /** Foreground (ON_START): a new-episode check, at most once per 10 min. */
+    fun onAppStarted() {
+        if (!authState.value.isLoggedIn) return
+        // A library load in flight (cold start, pull-to-refresh) runs its own check when it lands.
+        if (_libraryState.value.isLoading) return
+        val last = lastOpenCheckMs
+        if (last != null && !shouldRunOpenCheck(last, SystemClock.elapsedRealtime())) return
+        runOpenCheck()
+    }
+
+    /** Runs the shared checker; never notifies (only the background job does). */
+    private fun runOpenCheck() {
+        if (openCheckJob?.isActive == true) return
+        lastOpenCheckMs = SystemClock.elapsedRealtime()
+        openCheckJob = viewModelScope.launch {
+            try {
+                app.newEpisodeChecker.check()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+                // Best effort: the next foreground or the hourly job tries again
+            }
+        }
+    }
+
+    /**
+     * Drops [showIds]' cached episode lists so pickers refetch them; a list on screen (open sheet or
+     * centred cover) reloads now.
+     */
+    private fun dropEpisodeCache(showIds: Set<String>) {
+        val lib = _libraryState.value
+        if (showIds.none { lib.episodesByShow.containsKey(it) }) return
+        _libraryState.value = lib.copy(episodesByShow = lib.episodesByShow - showIds)
+        val visible = setOfNotNull(_sheet.value?.showId, focusedShowId.value)
+        showIds.filter { it in visible }.forEach { ensureEpisodes(it) }
+    }
+
+    /**
+     * A new-episode notification was tapped. Waits (up to [EPISODE_LINK_WAIT_MS]) for the library to
+     * hold the show and for its episodes, refetching the list once when the episode is not in the
+     * cached one, then opens the tap flow at the playlist step with that episode picked.
+     */
+    fun openEpisodeLink(showId: String, episodeId: String) {
+        episodeLinkJob?.cancel()
+        episodeLinkJob = viewModelScope.launch {
+            val episode = withTimeoutOrNull(EPISODE_LINK_WAIT_MS) {
+                _libraryState.first { lib -> lib.shows.any { it.id == showId } }
+                ensureEpisodes(showId)?.join()
+                _libraryState.value.episodesByShow[showId]?.firstOrNull { it.id == episodeId }
+                    ?: run {
+                        // Not in the cached list (cached before the episode came out): fetch it again once
+                        _libraryState.value = _libraryState.value.let { it.copy(episodesByShow = it.episodesByShow - showId) }
+                        ensureEpisodes(showId)?.join()
+                        _libraryState.value.episodesByShow[showId]?.firstOrNull { it.id == episodeId }
+                    }
+            }
+            if (episode == null) {
+                _events.send(UiEvent.Toast("That episode isn't available"))
+                return@launch
+            }
+            _events.send(UiEvent.CloseSettings)
+            openTuneFlow(showId, episode)
         }
     }
 
@@ -396,9 +529,9 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     }
 
     /**
-     * Tap on the centre cover. The station on air: open the player. Any other show: the playlist
-     * picker for it first, the saved playlist marked (F2); a pick tunes in with it (pickPlaylist,
-     * TUNE_IN), a dismiss tunes nothing.
+     * Tap on the centre cover. The station on air: open the player. Any other show: the tap flow
+     * ([openTuneFlow]) - choose an episode, then a playlist (saved one marked); the playlist pick
+     * tunes in (pickPlaylist, TUNE_IN), a dismiss at either step tunes nothing.
      */
     fun tuneIn(showIndex: Int) {
         val show = browse.value.covers.getOrNull(showIndex) ?: return
@@ -409,12 +542,40 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
                 cancelUserTuneIfOpeningLive(show.id)
                 openPlayer(fromCover = true)
             }
-            CoverTapAction.OPEN_PICKER -> {
-                // The tune that follows a pick flies the player out of this cover.
-                _playerFromCover.value = true
-                _sheet.value = SheetRequest(SheetKind.PLAYLISTS, show.id, SheetOrigin.TUNE_IN)
-            }
+            CoverTapAction.OPEN_PICKER -> openTuneFlow(show.id)
         }
+    }
+
+    /** The episode the tap flow stored (showId to episode); dropped again if the flow is abandoned. */
+    private var tapFlowPick: Pair<String, SpotifyEpisode>? = null
+
+    /** The TUNE_IN playlist sheet whose pick started the tune: its own dismiss must keep the pick. */
+    private var tunedFromSheet: SheetRequest? = null
+
+    /**
+     * Tap a show: [episode] null opens the episode step ("Choose an episode", loading while the list
+     * arrives); an episode given (already chosen) is stored and goes straight to the playlist step.
+     * The tune that follows flies the player out of the cover.
+     */
+    fun openTuneFlow(showId: String, episode: SpotifyEpisode? = null) {
+        // A sheet already up (a deep link landing on another tap flow, or pacing) goes through its own
+        // dismiss first: an abandoned tap-flow pick is dropped and pacing is saved and handed over.
+        if (_sheet.value != null) dismissSheet()
+        // A deep link or feed tap may arrive with the feed up: its sheets and player must not sit under it.
+        closeFeed()
+        _playerFromCover.value = true
+        if (episode == null) {
+            loadEpisodesForShow(showId)
+            _sheet.value = SheetRequest(SheetKind.EPISODES, showId, SheetOrigin.TUNE_IN)
+        } else {
+            storeTapFlowPick(showId, episode)
+            _sheet.value = SheetRequest(SheetKind.PLAYLISTS, showId, SheetOrigin.TUNE_IN)
+        }
+    }
+
+    private fun storeTapFlowPick(showId: String, episode: SpotifyEpisode) {
+        _selections.value = _selections.value.let { it.copy(episodes = it.episodes + (showId to episode)) }
+        tapFlowPick = showId to episode
     }
 
     /**
@@ -468,6 +629,9 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
      */
     private suspend fun tuneShow(show: SpotifyShow, fromCover: Boolean, withRetuneStatic: Boolean): Long? {
         val before = radioState.value
+        // The plan resolves a pick to the cached list's full copy: load (or refetch once) a list that
+        // doesn't hold the pick yet, e.g. the feed's stripped-down episode.
+        ensurePickedEpisodeCached(show.id)
         var plan = currentPlan(show)
         if (plan == TunePlan.NeedsEpisodes) {
             // Feedback while the list loads (no new screen state): the player would show the old station.
@@ -528,6 +692,30 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         }
     }
 
+    /**
+     * Waits (at most [EPISODES_WAIT_MS]) for [showId]'s episode list to hold this session's picked
+     * episode: loads the list when not cached, refetches it once when the cached one predates the
+     * episode. No pick, or already cached: returns at once. Timeout or failure: the plan falls back
+     * to the pick as it is.
+     */
+    /** Shows whose episode list ensurePickedEpisodeCached has already refetched this session. */
+    private val pickRefetchedShows = HashSet<String>()
+
+    private suspend fun ensurePickedEpisodeCached(showId: String) {
+        val picked = _selections.value.episodes[showId] ?: return
+        fun cached() = _libraryState.value.episodesByShow[showId]?.any { it.id == picked.id } == true
+        if (cached()) return
+        withTimeoutOrNull(EPISODES_WAIT_MS) {
+            ensureEpisodes(showId)?.join()
+            // At most one refetch per show per session: a pick that never shows up in the list must not
+            // drop (hide from the pickers) and refetch the list on every tune
+            if (!cached() && _libraryState.value.episodesByShow.containsKey(showId) && pickRefetchedShows.add(showId)) {
+                _libraryState.value = _libraryState.value.let { it.copy(episodesByShow = it.episodesByShow - showId) }
+                ensureEpisodes(showId)?.join()
+            }
+        }
+    }
+
     /** Publishes what the player shows while [show] tunes in (M2); cleared on catch-up, failure or timeout. */
     private fun showTuning(show: SpotifyShow, plan: TunePlan.Start, libraryIndex: Int): TuningPreview {
         val saved = savedStation(show.id)
@@ -584,9 +772,33 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     /* ---------- Player controls ---------- */
 
     fun openPlayer(fromCover: Boolean = false) {
+        // A late tune (episodes arrived after the feed opened) must not open the player under the feed.
+        closeFeed()
         if (showPlayer.value) return            // already up: keep how it was opened
         _playerFromCover.value = fromCover
         savedState[KEY_PLAYER] = true
+    }
+
+    fun openFeed() {
+        savedState[KEY_FEED] = true
+    }
+
+    fun closeFeed() {
+        savedState[KEY_FEED] = false
+    }
+
+    /**
+     * Feed row tap: the feed closes, the show's cover is centred, and the tap flow starts with that
+     * episode already chosen (playlist step next).
+     */
+    fun openFeedEpisode(item: NewEpisode) {
+        closeFeed()
+        if (browse.value.coverIndexOf(item.showId) != null) savedState[KEY_FOCUSED] = item.showId
+        // The cached full episode when there is one; otherwise warm the list while the playlist step
+        // is up, so the tune resolves the stripped copy (tuneShow → ensurePickedEpisodeCached).
+        val full = _libraryState.value.episodesByShow[item.showId]?.firstOrNull { it.id == item.episodeId }
+        if (full == null) ensureEpisodes(item.showId)
+        openTuneFlow(item.showId, full ?: episodeFromNew(item))
     }
 
     fun closePlayer() {
@@ -663,6 +875,17 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
 
     fun pickEpisode(req: SheetRequest, episode: SpotifyEpisode) {
         val showId = req.showId
+        val next = sheetAfterEpisodePick(req)
+        if (next != null) {
+            // Tap flow: store the pick and go on to the playlist step. The episode sheet's own late
+            // dismiss is then stale (dismissSheet ignores it), so it cannot close the playlist sheet.
+            // Stored only while the sheet is still the current one: a stale pick must not leak
+            if (_sheet.value === req) {
+                storeTapFlowPick(showId, episode)
+                _sheet.value = next
+            }
+            return
+        }
         _selections.value = _selections.value.let { it.copy(episodes = it.episodes + (showId to episode)) }
         if (episodePickEffect(req.origin, isLive(showId)) == PickEffect.RETUNE) {
             showById(showId)?.let { launchTune(it, fromCover = false, withRetuneStatic = false) }
@@ -674,7 +897,10 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         _selections.value = _selections.value.let { it.copy(playlists = it.playlists + (showId to playlist)) }
         val saved = savedStation(showId)
         when (playlistPickEffect(req.origin, isLive(showId), saved != null)) {
-            PickEffect.TUNE -> showById(showId)?.let { launchTune(it, fromCover = _playerFromCover.value, withRetuneStatic = true) }
+            PickEffect.TUNE -> {
+                tunedFromSheet = req
+                showById(showId)?.let { launchTune(it, fromCover = _playerFromCover.value, withRetuneStatic = true) }
+            }
             PickEffect.RETUNE -> showById(showId)?.let { launchTune(it, fromCover = false, withRetuneStatic = false) }
             PickEffect.SAVE_TO_STATION -> if (saved != null) viewModelScope.launch {
                 runCatching {
@@ -698,12 +924,25 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     /**
      * A sheet went away. Pacing is saved to the show's station (pacing columns only) and, when that
      * station is on air, handed to the engine so the broadcast uses it from the next segment.
-     * A sheet opened from station options goes back to the options.
+     * A sheet opened from station options goes back to the options. A tap-flow sheet dismissed
+     * without a tune drops the flow's episode pick (it must not leak into a later dial retune).
+     *
+     * [req] is the sheet that went away: when another sheet has replaced it meanwhile (the tap flow's
+     * episode step chaining to the playlist step), the call is stale and ignored. Null = the current one.
      */
-    fun dismissSheet() {
-        val req = _sheet.value ?: return
-        _sheet.value = sheetAfterDismiss(req)
-        if (req.kind == SheetKind.PACING) savePacing(req.showId)
+    fun dismissSheet(req: SheetRequest? = null) {
+        val current = _sheet.value ?: return
+        if (req != null && req !== current) return
+        _sheet.value = sheetAfterDismiss(current)
+        if (current.kind == SheetKind.PACING) savePacing(current.showId)
+        if (dropsPickOnDismiss(current)) {
+            if (tunedFromSheet !== current) {
+                val pick = tapFlowPick?.takeIf { it.first == current.showId }?.second
+                _selections.value = withoutTapFlowPick(_selections.value, current.showId, pick)
+            }
+            tapFlowPick = null
+            tunedFromSheet = null
+        }
     }
 
     private fun savePacing(showId: String) {
@@ -782,6 +1021,7 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     fun selectTheme(themeId: String) = app.settingsStore.saveTheme(themeId)
     fun setAcceleratedCycle(enabled: Boolean) = app.settingsStore.saveAcceleratedCycle(enabled)
     fun setIntroFeedbackEnabled(enabled: Boolean) = app.settingsStore.saveIntroFeedbackEnabled(enabled)
+    fun setNewEpisodeAlerts(enabled: Boolean) = app.settingsStore.saveNewEpisodeAlerts(enabled)
     fun setSweepersEnabled(enabled: Boolean) {
         app.settingsStore.saveSweepersEnabled(enabled)
         if (!enabled) app.radioFx.stopStatic()   // "Sweepers and static" off: a running static stops now
@@ -823,6 +1063,7 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     private companion object {
         const val KEY_FOCUSED = "focused_show_id"
         const val KEY_PLAYER = "show_player"
+        const val KEY_FEED = "show_feed"
         /** A fast fling can pass several stations in one report; more ticks at once just sound louder. */
         const val MAX_TICKS_PER_REPORT = 3
     }

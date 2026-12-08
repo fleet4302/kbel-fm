@@ -74,6 +74,12 @@ internal fun frequencyAfterDrag(
 internal fun tickOffsetPx(tickMhz: Float, centreMhz: Float, pxPerMhz: Float): Float =
     (tickMhz - centreMhz) * pxPerMhz
 
+/** Frequencies (dial order) of the stations whose cover index is in [newIndices]: the NEW dots. */
+internal fun newStationFrequencies(stations: List<DialStation>, newIndices: Set<Int>): FloatArray {
+    if (newIndices.isEmpty()) return FloatArray(0)
+    return stations.filter { it.index in newIndices }.map { it.frequency }.toFloatArray()
+}
+
 /** Frequency of tick number [k] (k counts 0.2 MHz steps from 0). */
 internal fun tickFrequency(k: Int): Float = k.toFloat() / TicksPerMhz
 
@@ -179,6 +185,8 @@ private val TickBaseInset = 4.dp        // ticks stand on a line 4 dp above the 
 private val LongTick = 18.dp
 private val ShortTick = 9.dp
 private val TickWidth = 2.dp
+private val NewDotRadius = 2.5.dp       // NEW-episode dot above a station's tick
+private val NewDotGap = 4.dp
 private val NeedleHeight = 40.dp        // 34 dp scale + 6 dp above it (v2)
 private val NeedleWidth = 3.dp
 private val GlowWidth = 9.dp
@@ -210,7 +218,9 @@ fun TunerDial(
     onSettle: (Int) -> Unit,
     modifier: Modifier = Modifier,
     /** The needle glow level 0..1, read while drawing (the player's sign-on glow). */
-    glow: () -> Float = { 1f }
+    glow: () -> Float = { 1f },
+    /** Cover indices of stations with an unheard new episode: an accent dot above their tick. */
+    newStationIndices: Set<Int> = emptySet()
 ) {
     val density = LocalDensity.current
     val pxPerMhz = with(density) { DialDpPerMhz.toPx() }
@@ -223,6 +233,7 @@ fun TunerDial(
     val currentTuned by rememberUpdatedState(tunedIndex)
 
     val range = remember(stations) { dialRange(stations) }
+    val newDots = remember(stations, newStationIndices) { newStationFrequencies(stations, newStationIndices) }
     val tunedMhz = tunedFrequency(stations, tunedIndex)
     val centre = remember { mutableFloatStateOf(tunedMhz ?: 88f) }
     val motion = remember { DialMotion() }
@@ -351,6 +362,15 @@ fun TunerDial(
                 end = Offset(x, base - if (long) longH else shortH),
                 strokeWidth = tickW
             )
+        }
+        if (newDots.isNotEmpty()) {
+            val r = NewDotRadius.toPx()
+            val dotY = base - longH - NewDotGap.toPx() - r
+            for (i in newDots.indices) {
+                val dx = tickOffsetPx(newDots[i], c, pxPerMhz)
+                if (dx < -midX - r || dx > midX + r) continue
+                drawCircle(accent, radius = r, center = Offset(midX + dx, dotY))
+            }
         }
         val top = base - NeedleHeight.toPx()
         val glowAlpha = 0.22f * glow().coerceIn(0f, 1f)

@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.kuntradio.app.spotify.SpotifyEpisode
 import com.kuntradio.app.ui.design.formatDurationMs
@@ -39,10 +41,22 @@ internal fun episodeMetaLine(ep: SpotifyEpisode, today: LocalDate): String {
     return listOfNotNull(date, formatDurationMs(ep.durationMs), mark).joinToString(" · ")
 }
 
+/** The tag on a new episode's row, and what a screen reader says for it. */
+internal const val NEW_EPISODE_TAG = "NEW"
+internal const val NEW_EPISODE_DESCRIPTION = "New episode"
+
+/** New episodes ([newIds]) first, each group in its original order (stable). */
+internal fun episodesNewFirst(episodes: List<SpotifyEpisode>, newIds: Set<String>): List<SpotifyEpisode> {
+    if (newIds.isEmpty()) return episodes
+    val (fresh, rest) = episodes.partition { it.id in newIds }
+    return fresh + rest
+}
+
 /**
  * Episode picker. [onPick] is called with the chosen episode, then the sheet hides itself and calls
  * [onDismiss] (also called on swipe-down / scrim tap). [isLoading] shows "Loading episodes…" while
- * the list is still empty. Opens scrolled to the current episode.
+ * the list is still empty. Opens scrolled to the current episode. Episodes in [newEpisodeIds] are
+ * listed first with a "NEW" tag.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,25 +68,27 @@ fun EpisodeSheet(
     onPick: (SpotifyEpisode) -> Unit,
     onDismiss: () -> Unit,
     isLoading: Boolean = false,
-    title: String = "Switch episode"
+    title: String = "Switch episode",
+    newEpisodeIds: Set<String> = emptySet()
 ) {
+    val listed = remember(episodes, newEpisodeIds) { episodesNewFirst(episodes, newEpisodeIds) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val latch = remember { PickLatch() }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialListIndex(episodes, currentEpisodeId) { it.id })
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialListIndex(listed, currentEpisodeId) { it.id })
     // The list often arrives after the sheet opens (loading): scroll to the current episode once it does.
-    var scrolledToCurrent by remember { mutableStateOf(episodes.isNotEmpty()) }
-    LaunchedEffect(episodes.isNotEmpty()) {
-        if (!scrolledToCurrent && episodes.isNotEmpty()) {
+    var scrolledToCurrent by remember { mutableStateOf(listed.isNotEmpty()) }
+    LaunchedEffect(listed.isNotEmpty()) {
+        if (!scrolledToCurrent && listed.isNotEmpty()) {
             scrolledToCurrent = true
-            listState.scrollToItem(initialListIndex(episodes, currentEpisodeId) { it.id })
+            listState.scrollToItem(initialListIndex(listed, currentEpisodeId) { it.id })
         }
     }
 
     KfSheet(title = title, sheetState = sheetState, onDismiss = onDismiss) {
         when {
-            episodes.isEmpty() && isLoading -> SheetMessage("Loading episodes…", accent, loading = true)
-            episodes.isEmpty() -> SheetMessage("No playable episodes", accent)
+            listed.isEmpty() && isLoading -> SheetMessage("Loading episodes…", accent, loading = true)
+            listed.isEmpty() -> SheetMessage("No playable episodes", accent)
             else -> LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -80,7 +96,7 @@ fun EpisodeSheet(
                     .weight(1f, fill = false)
                     .selectableGroup()
             ) {
-                itemsIndexed(episodes, key = { _, ep -> ep.id }) { i, ep ->
+                itemsIndexed(listed, key = { _, ep -> ep.id }) { i, ep ->
                     ChoiceRow(
                         selected = ep.id == currentEpisodeId,
                         accent = accent,
@@ -88,6 +104,14 @@ fun EpisodeSheet(
                             pickThenHide(latch, scope, sheetState, onDismiss) { onPick(ep) }
                         }
                     ) {
+                        if (ep.id in newEpisodeIds) {
+                            Text(
+                                text = NEW_EPISODE_TAG,
+                                style = Kf.Type.Caption12,
+                                color = accent,
+                                modifier = Modifier.semantics { contentDescription = NEW_EPISODE_DESCRIPTION }
+                            )
+                        }
                         Text(
                             text = ep.safeName,
                             style = Kf.Type.Body15,
@@ -103,7 +127,7 @@ fun EpisodeSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (i < episodes.lastIndex) RowSeparator()
+                    if (i < listed.lastIndex) RowSeparator()
                 }
             }
         }

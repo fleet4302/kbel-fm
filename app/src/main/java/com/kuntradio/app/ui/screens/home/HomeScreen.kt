@@ -59,6 +59,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.sp
+import com.kuntradio.app.ui.screens.feed.bellCountLabel
+import com.kuntradio.app.ui.screens.feed.bellDescription
 import com.kuntradio.app.R
 import com.kuntradio.app.ui.design.Kf
 import kotlin.math.roundToInt
@@ -134,11 +141,15 @@ private const val MaxDots = 9
 private val DotSize = 6.dp
 private val ActiveDotWidth = 18.dp
 private val PanelShape = RoundedCornerShape(20.dp)
+private val BellDotSize = 16.dp
+private val BellCountInk = Color(0xFF0D0F13)
+private val BellCountStyle = Kf.Type.Caption12.copy(fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 0.sp)
 
 /**
  * The home screen: a quiet Cover Flow browser over the 3D scene. Tap the centre cover to tune
  * in ([onTuneIn] with its index), long-press for station options, pull down to refresh. The on-air bar
- * is pinned above the navigation bar while a station is on air.
+ * is pinned above the navigation bar while a station is on air. The header bell ([onOpenFeed]) shows
+ * [newCount] unheard new episodes (signed in only).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -153,7 +164,9 @@ fun HomeScreen(
     onTogglePlayPause: () -> Unit,
     onConnect: () -> Unit,
     onCentreCoverBounds: (Rect) -> Unit = {},
-    onStationOptions: (Int) -> Unit = {}
+    onStationOptions: (Int) -> Unit = {},
+    newCount: Int = 0,
+    onOpenFeed: () -> Unit = {}
 ) {
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -196,7 +209,7 @@ fun HomeScreen(
                 StateMessage(state.kind, state.message, accent, onRefresh, onConnect)
             }
         }
-        TopBar(onOpenSettings)
+        TopBar(onOpenSettings, accent, showBell = state.kind != HomeKind.SIGNED_OUT, newCount, onOpenFeed)
         state.onAir?.let { summary ->
             OnAirBar(
                 summary = summary,
@@ -213,7 +226,13 @@ fun HomeScreen(
 }
 
 @Composable
-private fun TopBar(onOpenSettings: () -> Unit) {
+private fun TopBar(
+    onOpenSettings: () -> Unit,
+    accent: Color,
+    showBell: Boolean,
+    newCount: Int,
+    onOpenFeed: () -> Unit
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -235,6 +254,37 @@ private fun TopBar(onOpenSettings: () -> Unit) {
         Spacer(Modifier.width(Kf.Space.x3))
         Text("KBEL FM", style = Kf.Type.Title21, color = Kf.Ink100, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.weight(1f))
+        if (showBell) {
+            IconButton(
+                onClick = onOpenFeed,
+                modifier = Modifier
+                    .size(Kf.Space.Tap)
+                    .semantics(mergeDescendants = true) { contentDescription = bellDescription(newCount) }
+            ) {
+                Box {
+                    Icon(Icons.Outlined.Notifications, contentDescription = null, tint = Kf.Ink100)
+                    if (newCount > 0) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 6.dp, y = (-6).dp)
+                                .clearAndSetSemantics {}
+                                .defaultMinSize(minWidth = BellDotSize, minHeight = BellDotSize)
+                                .background(accent, CircleShape)
+                                .padding(horizontal = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                bellCountLabel(newCount),
+                                style = BellCountStyle,
+                                color = BellCountInk,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
         IconButton(onClick = onOpenSettings, modifier = Modifier.size(Kf.Space.Tap)) {
             Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Kf.Ink100)
         }
@@ -268,7 +318,8 @@ private fun Browser(
                 onCentredIndexChange = onCentredIndexChange,
                 onTapCentre = onTuneIn,
                 centreCoverBounds = onCentreCoverBounds,
-                onLongPressCentre = onStationOptions
+                onLongPressCentre = onStationOptions,
+                accent = accent
             )
             Box(
                 Modifier.drawWithCache {
@@ -324,10 +375,10 @@ private fun CaptionGroup(state: HomeUiState, accent: Color, onChoosePlaylist: ()
             .padding(horizontal = Kf.Space.Margin),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // "Choose a playlist": the name + line (about 50 dp tall together) open the playlist picker
-        // for this show, then tune in (spec). No visual change; the tap target is the two lines.
+        // "Tap to tune in": the name + line (about 50 dp tall together) start the tap flow for this
+        // show (episode, then playlist, then tune). No visual change; the tap target is the two lines.
         Column(
-            if (state.needsPlaylist) Modifier.clickable(onClickLabel = "Choose a playlist", onClick = onChoosePlaylist) else Modifier,
+            if (state.needsPlaylist) Modifier.clickable(onClickLabel = "Tune in", onClick = onChoosePlaylist) else Modifier,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(

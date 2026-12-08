@@ -21,6 +21,7 @@ class SettingsStore(context: Context) {
         private const val KEY_DJ_VOICE = "dj_voice_enabled"
         private const val KEY_FX_SWEEPERS = "fx_sweepers_enabled"
         private const val KEY_HOURLY_SIGNAL = "hourly_signal_enabled"
+        private const val KEY_NEW_EPISODE_ALERTS = "new_episode_alerts"
         /** One-time Worlds v2 theme migration (v3.6.0), see [themeMigration]. */
         private const val KEY_THEME_MIGRATED_V360 = "visual_theme_migrated_v360"
         const val DEFAULT_THEME = VisualThemes.DEFAULT
@@ -55,6 +56,12 @@ class SettingsStore(context: Context) {
         prefs.getBoolean(KEY_HOURLY_SIGNAL, true)
     )
     val hourlySignalEnabled: StateFlow<Boolean> = _hourlySignalEnabled.asStateFlow()
+
+    /** "New episode alerts": the hourly background check may post notifications. */
+    private val _newEpisodeAlerts = MutableStateFlow(
+        prefs.getBoolean(KEY_NEW_EPISODE_ALERTS, true)
+    )
+    val newEpisodeAlerts: StateFlow<Boolean> = _newEpisodeAlerts.asStateFlow()
 
     /**
      * The saved theme, through the one-time Worlds v2 migration: `lounge` becomes `lounge_dark`, the
@@ -100,5 +107,10 @@ class SettingsStore(context: Context) {
     fun saveHourlySignalEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_HOURLY_SIGNAL, enabled).apply()
         _hourlySignalEnabled.value = enabled
+    }
+
+    fun saveNewEpisodeAlerts(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NEW_EPISODE_ALERTS, enabled).apply()
+        _newEpisodeAlerts.value = enabled
     }
 }

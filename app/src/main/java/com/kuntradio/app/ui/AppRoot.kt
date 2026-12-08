@@ -6,6 +6,12 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -28,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kuntradio.app.data.StationEntity
 import com.kuntradio.app.radio.RadioUiState
 import com.kuntradio.app.ui.design.Kf
+import com.kuntradio.app.ui.screens.feed.FeedScreen
 import com.kuntradio.app.ui.screens.home.HomeScreen
 import com.kuntradio.app.ui.screens.home.homeUiState
 import com.kuntradio.app.ui.screens.home.rememberAnimationsEnabled
@@ -46,6 +53,10 @@ import java.time.LocalDate
  * Settings stays in MainActivity (it draws above all of this).
  *
  * [onDialStep] gets +1/-1 each time the centred cover moves (the 3D scene's dial swipe, as before).
+ * Unheard new episodes are tagged "NEW" (and listed first) in the tap flow's episode picker, badge
+ * their covers and dial stations, and fill the header bell; the bell opens the full-screen
+ * "New episodes" feed ([KuntRadioViewModel.showFeed]), drawn above home and the player and below
+ * the sheets.
  */
 @Composable
 fun AppRoot(
@@ -66,25 +77,35 @@ fun AppRoot(
     val selections by viewModel.selections.collectAsStateWithLifecycle()
     val sheet by viewModel.sheet.collectAsStateWithLifecycle()
     val tuning by viewModel.tuning.collectAsStateWithLifecycle()
+    val newEpisodes by viewModel.newEpisodes.collectAsStateWithLifecycle()
+    val showFeed by viewModel.showFeed.collectAsStateWithLifecycle()
+    val unheard = remember(newEpisodes) { newEpisodes.filter { !it.heard } }
+    val newEpisodeIds = remember(unheard) { unheard.mapTo(HashSet()) { it.episodeId } }
 
     val accent = Kf.accentFor(selectedTheme, isSystemInDarkTheme())
     val focusedIndex = browse.coverIndexOf(focusedShowId) ?: 0
-    val home = homeUiState(libraryState.copy(shows = browse.covers), stations, radioState, isLoggedIn, focusedIndex)
+    val home = homeUiState(libraryState.copy(shows = browse.covers), stations, radioState, isLoggedIn, focusedIndex, browse.newIndices)
     var coverBounds by remember { mutableStateOf<Rect?>(null) }
 
-    // The 3D scene swings its dial whenever the centred cover moves (user or retune).
+    // The 3D scene swings its dial whenever the centred cover moves (user or retune). The same show
+    // shifting place (covers reordered when new episodes arrive or are heard) is not a move.
     val dialStep by rememberUpdatedState(onDialStep)
     var lastFocused by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(home.centredIndex, home.items.size) {
+    var lastFocusedId by remember { mutableStateOf<String?>(null) }
+    val centredId = home.items.getOrNull(home.centredIndex)?.id
+    LaunchedEffect(home.centredIndex, home.items.size, centredId) {
         val prev = lastFocused
-        if (prev != null && home.items.isNotEmpty() && prev != home.centredIndex) {
+        if (prev != null && home.items.isNotEmpty() && prev != home.centredIndex && centredId != lastFocusedId) {
             dialStep(if (home.centredIndex > prev) 1 else -1)
         }
         lastFocused = home.centredIndex
+        lastFocusedId = centredId
     }
 
     // Leaving the app stops every tuning static (and a tune still waiting for its episodes).
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onAppStopped() }
+    // Coming to the foreground checks for new episodes (throttled to once per 10 min; never notifies).
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onAppStarted() }
 
     // Home fades out while the player opens (its cover flies into the player's artwork). On close it
     // fades back in from the moment the player's close animation starts, over the same 200 ms, so
@@ -111,7 +132,7 @@ fun AppRoot(
                 .fillMaxSize()
                 .graphicsLayer { alpha = homeAlpha }
                 // Hidden from TalkBack while the player covers it.
-                .then(if (showPlayer) Modifier.clearAndSetSemantics {} else Modifier)
+                .then(if (showPlayer || showFeed) Modifier.clearAndSetSemantics {} else Modifier)
         ) {
             HomeScreen(
                 state = home,
@@ -124,7 +145,9 @@ fun AppRoot(
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onConnect = { if (viewModel.connect(context) == ConnectAction.OPEN_SETTINGS) onOpenSettings() },
                 onCentreCoverBounds = { coverBounds = it },
-                onStationOptions = viewModel::openStationOptions
+                onStationOptions = viewModel::openStationOptions,
+                newCount = unheard.size,
+                onOpenFeed = viewModel::openFeed
             )
         }
 
@@ -163,7 +186,36 @@ fun AppRoot(
                 onOpenPlaylists = { viewModel.openSheetForActive(SheetKind.PLAYLISTS) },
                 onOpenPacing = { viewModel.openSheetForActive(SheetKind.PACING) },
                 onOpenSettings = onOpenSettings,
-                onClosing = { playerClosing = true }
+                onClosing = { playerClosing = true },
+                newStationIndices = browse.newIndices
+            )
+        }
+
+        // The "New episodes" feed: same motion as Settings (open 240 ms ease-out, close 150 ms).
+        AnimatedVisibility(
+            visible = showFeed,
+            enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 18 },
+            exit = fadeOut(tween(150)) +
+                slideOutVertically(tween(150)) { it / 20 }
+        ) {
+            // Registered after the player's, so Back closes the feed first.
+            BackHandler(enabled = showFeed) { viewModel.closeFeed() }
+            // Takes every touch the feed's own controls do not (nothing reaches home underneath).
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    }
+            )
+            FeedScreen(
+                items = newEpisodes,
+                accent = accent,
+                onPick = viewModel::openFeedEpisode,
+                onBack = viewModel::closeFeed
             )
         }
 
@@ -179,17 +231,20 @@ fun AppRoot(
                     SheetKind.EPISODES -> {
                         val episodes = libraryState.episodesByShow[showId]
                         val today = remember { LocalDate.now() }
+                        val tapFlow = req.origin == SheetOrigin.TUNE_IN
                         EpisodeSheet(
                             episodes = episodes.orEmpty(),
-                            // The episode on air (the engine may have moved on), else this show's choice.
-                            currentEpisodeId = live?.episodeId
+                            // Tap flow: nothing marked (a fresh choice). Otherwise the episode on air
+                            // (the engine may have moved on), else this show's choice.
+                            currentEpisodeId = if (tapFlow) null else live?.episodeId
                                 ?: selectedEpisode(selections.episodes[showId], saved, episodes.orEmpty())?.id,
                             today = today,
                             accent = accent,
                             onPick = { viewModel.pickEpisode(req, it) },
-                            onDismiss = viewModel::dismissSheet,
+                            onDismiss = { viewModel.dismissSheet(req) },
                             isLoading = episodes == null && libraryState.loadingEpisodesForShowId == showId,
-                            title = if (live != null) "Switch episode" else "Choose an episode"
+                            title = if (live != null) "Switch episode" else "Choose an episode",
+                            newEpisodeIds = if (tapFlow) newEpisodeIds else emptySet()
                         )
                     }
                     SheetKind.PLAYLISTS -> PlaylistSheet(
@@ -198,7 +253,7 @@ fun AppRoot(
                         currentPlaylistId = selections.playlists[showId]?.id ?: live?.playlistId ?: saved?.playlistId,
                         accent = accent,
                         onPick = { viewModel.pickPlaylist(req, it) },
-                        onDismiss = viewModel::dismissSheet,
+                        onDismiss = { viewModel.dismissSheet(req) },
                         // A saved station keeps its call sign whatever the playlist; a new one previews it.
                         callSignFor = if (saved != null) null else { pl ->
                             stationCallSign(null, generateRadioCallSign(showName, pl.name), stations.map { it.name })
@@ -209,7 +264,7 @@ fun AppRoot(
                         values = pacing,
                         accent = accent,
                         onChange = { viewModel.setPacing(showId, it) },
-                        onDismiss = viewModel::dismissSheet
+                        onDismiss = { viewModel.dismissSheet(req) }
                     )
                     SheetKind.OPTIONS -> {
                         val summary = optionsSummary(selections.episodes[showId], selections.playlists[showId], pacing, saved)
@@ -223,7 +278,7 @@ fun AppRoot(
                             onPlaylist = { viewModel.openOptionsSheet(SheetKind.PLAYLISTS, showId) },
                             onPacing = { viewModel.openOptionsSheet(SheetKind.PACING, showId) },
                             onTuneIn = { viewModel.tuneFromOptions(showId) },
-                            onDismiss = viewModel::dismissSheet
+                            onDismiss = { viewModel.dismissSheet(req) }
                         )
                     }
                 }

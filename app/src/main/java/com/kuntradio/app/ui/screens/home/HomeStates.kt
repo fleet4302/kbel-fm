@@ -23,7 +23,7 @@ data class OnAirSummary(
 
 /**
  * Everything the home screen draws. [caption] is the centred show's whole name (the composable
- * ellipsizes); [frequencyLine] is "88.5 FM · CBNB", or "Choose a playlist" when [needsPlaylist].
+ * ellipsizes); [frequencyLine] is "88.5 FM · CBNB", or "Tap to tune in" when [needsPlaylist] (starts the tap flow).
  * [refreshing] is true while a pull-to-refresh reload runs with covers already on screen.
  */
 data class HomeUiState(
@@ -39,7 +39,7 @@ data class HomeUiState(
     val message: String? = null
 )
 
-const val CHOOSE_PLAYLIST_LINE = "Choose a playlist"
+const val CHOOSE_PLAYLIST_LINE = "Tap to tune in"
 
 /** "88.5 FM" -> "88.5" (keeps a locale's decimal comma, e.g. "88,5"). */
 private fun frequencyNumber(label: String): String =
@@ -62,13 +62,15 @@ private fun onAirSummary(radio: RadioUiState): OnAirSummary? {
 /**
  * Pure mapper from the library, saved stations and radio state to the home screen state.
  * One cover per followed show; a show's station is the saved station with its show id.
+ * Covers whose index is in [newIndices] get the NEW badge.
  */
 fun homeUiState(
     library: LibraryUiState,
     stations: List<StationEntity>,
     radio: RadioUiState,
     isLoggedIn: Boolean,
-    focusedIndex: Int
+    focusedIndex: Int,
+    newIndices: Set<Int> = emptySet()
 ): HomeUiState {
     val onAir = onAirSummary(radio)
     val shows = library.shows
@@ -88,7 +90,7 @@ fun homeUiState(
     val station = stations.firstOrNull { it.showId == show.id }
     return HomeUiState(
         kind = kind,
-        items = shows.map { CoverItem(id = it.id, imageUrl = it.imageUrl, title = it.name) },
+        items = shows.mapIndexed { i, it -> CoverItem(id = it.id, imageUrl = it.imageUrl, title = it.name, isNew = i in newIndices) },
         centredIndex = centred,
         caption = show.name,
         frequencyLine = station?.let { "${it.frequencyLabel.trim()} · ${it.name}" } ?: CHOOSE_PLAYLIST_LINE,

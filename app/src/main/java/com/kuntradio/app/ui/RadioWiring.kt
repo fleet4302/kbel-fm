@@ -85,6 +85,18 @@ fun coverOrder(
 }
 
 /**
+ * [order] (library indices, e.g. [coverOrder]) with the shows in [newShowIds] moved to the front: a
+ * stable partition, so each group keeps its frequency order. [showIds] maps library index -> show id.
+ * Covers follow this order; the dial keeps its stations at their frequencies (see [coverDial]), so with
+ * new shows up front stepping covers is no longer strictly stepping along the dial.
+ */
+fun newFirstOrder(order: List<Int>, showIds: List<String>, newShowIds: Set<String>): List<Int> {
+    if (newShowIds.isEmpty()) return order
+    val (fresh, rest) = order.partition { showIds.getOrNull(it) in newShowIds }
+    return fresh + rest
+}
+
+/**
  * The dial over the covers (already in [coverOrder]): only covers with a saved station are
  * stations; [DialStation.index] is the cover index.
  */
@@ -277,7 +289,9 @@ fun pacingFor(picked: PacingValues?, saved: StationEntity?): PacingValues = pick
 
 /** Today's episode choice: picked, else the saved station's (in the list), else first unplayed, else first. */
 fun selectedEpisode(picked: SpotifyEpisode?, saved: StationEntity?, episodes: List<SpotifyEpisode>): SpotifyEpisode? =
-    picked
+    // A pick resolves to the list's full copy (the feed's pick is a stripped-down episode: no
+    // description, no resume point); the pick itself only when the list doesn't hold it.
+    picked?.let { p -> episodes.firstOrNull { it.id == p.id } ?: p }
         ?: saved?.let { st -> episodes.firstOrNull { it.id == st.episodeId } }
         ?: episodes.firstOrNull { it.resumePoint?.fullyPlayed != true }
         ?: episodes.firstOrNull()
@@ -357,6 +371,22 @@ fun playerSheetRequest(kind: SheetKind, activeShowId: String?): SheetRequest? =
 fun sheetAfterDismiss(req: SheetRequest): SheetRequest? =
     if (req.origin == SheetOrigin.OPTIONS && req.kind != SheetKind.OPTIONS) SheetRequest(SheetKind.OPTIONS, req.showId, SheetOrigin.OPTIONS)
     else null
+
+/** Tap a show: picking its episode (TUNE_IN) goes on to the playlist step for the same show; nothing else chains. */
+fun sheetAfterEpisodePick(req: SheetRequest): SheetRequest? =
+    if (req.origin == SheetOrigin.TUNE_IN && req.kind == SheetKind.EPISODES) SheetRequest(SheetKind.PLAYLISTS, req.showId, SheetOrigin.TUNE_IN)
+    else null
+
+/** Dismissing a tap-a-show sheet (episode or playlist step) abandons the flow: its episode pick is dropped. */
+fun dropsPickOnDismiss(req: SheetRequest): Boolean =
+    req.origin == SheetOrigin.TUNE_IN && (req.kind == SheetKind.EPISODES || req.kind == SheetKind.PLAYLISTS)
+
+/**
+ * The tap flow was abandoned: drop [showId]'s episode pick, but only when it is still the one the
+ * flow stored ([tapPick]); a pick made elsewhere (station options) stays. Playlist and pacing kept.
+ */
+fun withoutTapFlowPick(sel: Selections, showId: String, tapPick: SpotifyEpisode?): Selections =
+    if (tapPick != null && sel.episodes[showId] == tapPick) sel.copy(episodes = sel.episodes - showId) else sel
 
 enum class PickEffect { STORE, RETUNE, TUNE, SAVE_TO_STATION }
 

@@ -75,6 +75,8 @@ fun ConnectScreen(
     acceleratedCycle: Boolean,
     introFeedbackEnabled: Boolean,
     sweepersEnabled: Boolean,
+    /** "New episode alerts": the hourly check may notify. */
+    newEpisodeAlerts: Boolean,
     /** Shown under the Radio title while the phone mutes every radio sound; null otherwise. */
     radioSoundsHint: String?,
     radioError: String?,
@@ -91,6 +93,7 @@ fun ConnectScreen(
     onSetAcceleratedCycle: (Boolean) -> Unit,
     onSetIntroFeedbackEnabled: (Boolean) -> Unit,
     onSetSweepersEnabled: (Boolean) -> Unit,
+    onSetNewEpisodeAlerts: (Boolean) -> Unit,
     onCopied: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -154,6 +157,7 @@ fun ConnectScreen(
             // 2. RADIO
             SectionTitle("Radio")
             SwitchRow("Startup sound and vibration", "Hiss and ticks at startup", introFeedbackEnabled, accent, onSetIntroFeedbackEnabled)
+            SwitchRow("New episode alerts", "Notify when a show releases an episode", newEpisodeAlerts, accent, onSetNewEpisodeAlerts)
 
             // 3. ACCOUNT
             SectionTitle("Account")

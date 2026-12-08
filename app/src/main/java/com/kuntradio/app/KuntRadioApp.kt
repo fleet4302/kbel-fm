@@ -2,6 +2,13 @@ package com.kuntradio.app
 
 import android.app.Application
 import com.kuntradio.app.data.KuntRadioDatabase
+import com.kuntradio.app.data.NewEpisodeStore
+import com.kuntradio.app.data.heardStationEpisodeIds
+import com.kuntradio.app.data.isUnheardEntry
+import com.kuntradio.app.data.markHeard
+import com.kuntradio.app.episodes.NewEpisodeChecker
+import com.kuntradio.app.episodes.NewEpisodeJobService
+import com.kuntradio.app.episodes.NewEpisodeNotifier
 import com.kuntradio.app.data.SettingsStore
 import com.kuntradio.app.data.StationMigrations
 import com.kuntradio.app.radio.AudioFader
@@ -51,6 +58,15 @@ class KuntRadioApp : Application() {
     /** The engine's sound seam; the UI builds its FxGate from it too (dial static and ticks). */
     lateinit var engineFx: AppEngineFx
         private set
+    /** New-episode bookkeeping: ONE shared instance (the job and the UI share its lock and flow). */
+    lateinit var newEpisodeStore: NewEpisodeStore
+        private set
+    /** Shared by the hourly job and the app-open check (its Mutex keeps them from overlapping). */
+    lateinit var newEpisodeChecker: NewEpisodeChecker
+        private set
+
+    /** App-lifetime background work (migrations, heard marking). */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * Completes once the one-time station migrations (v3.5.1 F5/F6) have finished, or failed.
@@ -86,17 +102,32 @@ class KuntRadioApp : Application() {
         radioFx = RadioFx(this)
         djVoice = DjVoice(this)
         engineFx = AppEngineFx(this, radioFx, djVoice, settingsStore)
+        newEpisodeStore = NewEpisodeStore(this)
+        newEpisodeChecker = NewEpisodeChecker(webApi, newEpisodeStore, authManager) {
+            // An episode already played past 3:00 on a station is recorded heard (no badge, no notification)
+            heardStationEpisodeIds(database.stationDao().allById())
+        }
         radioEngine = RadioEngine(
             webApi = webApi,
             remoteController = remoteController,
             chapterResolver = chapterResolver,
             stationDao = database.stationDao(),
             audioFader = audioFader,
-            fx = engineFx
+            fx = engineFx,
+            // Called on the engine thread; the store's commit() runs here on IO instead.
+            // Returns whether the store holds the id unheard (in-memory read): the engine remembers
+            // the id only then, so an episode the store has not recorded yet is retried on later ticks.
+            onEpisodeHeard = { id ->
+                val pending = isUnheardEntry(newEpisodeStore.state.value, id)
+                if (pending) appScope.launch { newEpisodeStore.update { markHeard(it, id) } }
+                pending
+            }
         )
+        NewEpisodeNotifier.createChannel(this)
+        NewEpisodeJobService.schedule(this)
         // One-time station fixes (v3.5.1 F5/F6), each flagged so it runs once; off the main thread.
         val migrations = StationMigrations(this, database.stationDao(), radioEngine)
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        appScope.launch {
             try {
                 migrations.run()
             } finally {

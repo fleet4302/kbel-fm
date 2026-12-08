@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -73,7 +75,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
-data class CoverItem(val id: String, val imageUrl: String?, val title: String)
+/** [isNew]: the show has an unheard new episode (a "NEW" badge on the cover). */
+data class CoverItem(val id: String, val imageUrl: String?, val title: String, val isNew: Boolean = false)
 
 /** Where a cover sits for a given distance from the centre (in covers). */
 data class CoverPose(
@@ -198,7 +201,8 @@ fun CoverFlow(
     onTapCentre: (Int) -> Unit,
     modifier: Modifier = Modifier,
     centreCoverBounds: (Rect) -> Unit = {},
-    onLongPressCentre: (Int) -> Unit = {}
+    onLongPressCentre: (Int) -> Unit = {},
+    accent: Color = Kf.Ink100
 ) {
     if (items.isEmpty()) return
     val lastIndex = items.lastIndex
@@ -339,7 +343,7 @@ fun CoverFlow(
                                 cameraDistance = cameraPx
                             }
                             .semantics {
-                                contentDescription = item.title
+                                contentDescription = if (item.isNew) "${item.title}, $NEW_COVER_DESCRIPTION" else item.title
                                 selected = i == c
                             }
                             .combinedClickable(
@@ -369,11 +373,41 @@ fun CoverFlow(
                                 }
                         )
                         Reflection(item.imageUrl, coverDp, reflectionMask)
+                        // Inside the posed Box: turns, scales and fades with its cover.
+                        if (item.isNew) NewBadge(accent, { coverDim(i - pos.floatValue) }, Modifier.align(Alignment.TopEnd).padding(Kf.Space.x2))
                     }
                 }
             }
         }
     }
+}
+
+internal const val NEW_COVER_DESCRIPTION = "New episode"
+
+/** Dark ink on the (always light-ish) world accents. */
+private val BadgeInk = Color(0xFF0D0F13)
+
+/**
+ * Small rounded accent pill reading "NEW" (decorative: the cover's description says it), dimmed
+ * with its cover by [dim] (read while drawing).
+ */
+@Composable
+private fun NewBadge(accent: Color, dim: () -> Float, modifier: Modifier = Modifier) {
+    Text(
+        text = "NEW",
+        style = Kf.Type.Caption12,
+        color = BadgeInk,
+        modifier = modifier
+            .clearAndSetSemantics {}
+            .clip(RoundedCornerShape(50))
+            .background(accent)
+            .drawWithContent {
+                drawContent()
+                val d = dim()
+                if (d > 0f) drawRect(Color.Black, alpha = d)
+            }
+            .padding(horizontal = Kf.Space.x2, vertical = 2.dp)
+    )
 }
 
 /** A flipped, fading copy of the cover drawn just below it (outside the cover's bounds). */

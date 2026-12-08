@@ -68,6 +68,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** New-episode notification deep link: the show and the episode to open. */
+        const val EXTRA_SHOW_ID = "kbel.show_id"
+        const val EXTRA_EPISODE_ID = "kbel.episode_id"
+    }
+
     private val viewModel: KuntRadioViewModel by viewModels()
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -79,6 +85,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
         handleSpotifyRedirectIntent(intent)
+        // A recreation keeps the launch intent: only a fresh start reads its episode link
+        if (savedInstanceState == null) handleEpisodeIntent(intent)
 
         setContent {
             KuntRadioTheme {
@@ -91,6 +99,20 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleSpotifyRedirectIntent(intent)
+        handleEpisodeIntent(intent)
+    }
+
+    /** A new-episode notification's extras -> the VM (which waits for the library); then forgotten. */
+    private fun handleEpisodeIntent(intent: Intent?) {
+        intent ?: return
+        val showId = intent.getStringExtra(EXTRA_SHOW_ID)
+        val episodeId = intent.getStringExtra(EXTRA_EPISODE_ID)
+        intent.removeExtra(EXTRA_SHOW_ID)
+        intent.removeExtra(EXTRA_EPISODE_ID)
+        // Relaunched from Recents after the process died: the old intent comes back with its extras
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (showId.isNullOrBlank() || episodeId.isNullOrBlank()) return
+        viewModel.openEpisodeLink(showId, episodeId)
     }
 
     private fun handleSpotifyRedirectIntent(intent: Intent?) {
@@ -126,6 +148,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
     val acceleratedCycle by viewModel.acceleratedCycle.collectAsStateWithLifecycle()
     val introFeedbackEnabled by viewModel.introFeedbackEnabled.collectAsStateWithLifecycle()
     val sweepersEnabled by viewModel.sweepersEnabled.collectAsStateWithLifecycle()
+    val newEpisodeAlerts by viewModel.newEpisodeAlerts.collectAsStateWithLifecycle()
 
     var showConnectOverlay by rememberSaveable { mutableStateOf(false) }
     var dialSignal by rememberSaveable { mutableIntStateOf(0) }
@@ -200,6 +223,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
             viewModel.events.collect { event ->
                 when (event) {
                     is UiEvent.Toast -> Toast.makeText(context, event.message, Toast.LENGTH_SHORT).show()
+                    UiEvent.CloseSettings -> showConnectOverlay = false
                 }
             }
         }
@@ -322,6 +346,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     acceleratedCycle = acceleratedCycle,
                     introFeedbackEnabled = introFeedbackEnabled,
                     sweepersEnabled = sweepersEnabled,
+                    newEpisodeAlerts = newEpisodeAlerts,
                     radioSoundsHint = radioSoundsHint,
                     radioError = radioState.statusMessage.takeIf { radioState.mode == RadioMode.ERROR },
                     sha1Fingerprint = viewModel.sha1Fingerprint,
@@ -337,6 +362,7 @@ private fun KuntRadioRoot(viewModel: KuntRadioViewModel) {
                     onSetAcceleratedCycle = viewModel::setAcceleratedCycle,
                     onSetIntroFeedbackEnabled = viewModel::setIntroFeedbackEnabled,
                     onSetSweepersEnabled = viewModel::setSweepersEnabled,
+                    onSetNewEpisodeAlerts = viewModel::setNewEpisodeAlerts,
                     onCopied = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
                 )
             }

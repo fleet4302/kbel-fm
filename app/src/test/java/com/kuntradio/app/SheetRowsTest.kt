@@ -5,6 +5,9 @@ import com.kuntradio.app.spotify.SpotifyEpisode
 import com.kuntradio.app.spotify.SpotifyPlaylist
 import com.kuntradio.app.spotify.SpotifyResumePoint
 import com.kuntradio.app.ui.screens.sheets.episodeMetaLine
+import com.kuntradio.app.ui.screens.sheets.episodesNewFirst
+import com.kuntradio.app.ui.screens.sheets.NEW_EPISODE_TAG
+import com.kuntradio.app.ui.screens.sheets.NEW_EPISODE_DESCRIPTION
 import com.kuntradio.app.ui.screens.sheets.initialListIndex
 import com.kuntradio.app.ui.screens.sheets.playlistMetaLine
 import org.junit.Assert.assertEquals
@@ -54,4 +57,26 @@ class SheetRowsTest {
     @Test fun initialIndexFindsCurrent() = assertEquals(2, initialListIndex(listOf("a", "b", "c"), "c") { it })
     @Test fun initialIndexMissingIsTop() = assertEquals(0, initialListIndex(listOf("a"), "z") { it })
     @Test fun initialIndexNullIsTop() = assertEquals(0, initialListIndex(listOf("a"), null) { it })
+
+    private fun eps(vararg ids: String) = ids.map { SpotifyEpisode(id = it) }
+
+    @Test fun newEpisodesListedFirstInTheirOrder() = assertEquals(
+        listOf("c", "e", "a", "b", "d"),
+        episodesNewFirst(eps("a", "b", "c", "d", "e"), setOf("e", "c")).map { it.id }
+    )
+
+    @Test fun noNewEpisodesKeepsTheList() = assertEquals(
+        listOf("a", "b", "c"),
+        episodesNewFirst(eps("a", "b", "c"), emptySet()).map { it.id }
+    )
+
+    @Test fun unknownNewIdsAreIgnored() = assertEquals(
+        listOf("b", "a"),
+        episodesNewFirst(eps("a", "b"), setOf("b", "zz")).map { it.id }
+    )
+
+    @Test fun newTagCopy() {
+        assertEquals("NEW", NEW_EPISODE_TAG)
+        assertEquals("New episode", NEW_EPISODE_DESCRIPTION)
+    }
 }

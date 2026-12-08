@@ -22,9 +22,13 @@ import com.kuntradio.app.ui.optionsSummary
 import com.kuntradio.app.ui.playerSheetRequest
 import com.kuntradio.app.ui.playlistPickEffect
 import com.kuntradio.app.ui.sheetAfterDismiss
+import com.kuntradio.app.ui.sheetAfterEpisodePick
+import com.kuntradio.app.ui.dropsPickOnDismiss
+import com.kuntradio.app.ui.withoutTapFlowPick
 import com.kuntradio.app.ui.tuneRequest
 import com.kuntradio.app.ui.CoverTapAction
 import com.kuntradio.app.ui.TuneWatch
+import com.kuntradio.app.ui.newFirstOrder
 import com.kuntradio.app.ui.coverTapAction
 import com.kuntradio.app.radio.RadioUiState
 import com.kuntradio.app.ui.PlayPauseAction
@@ -53,6 +57,7 @@ import com.kuntradio.app.ui.stationCallSign
 import com.kuntradio.app.ui.uniqueCallSign
 import com.kuntradio.app.ui.homeShown
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -273,6 +278,24 @@ class RadioWiringTest {
         assertEquals("a", chosen(null, null, listOf(ep("a", played = true))))
         // saved episode not in the list: today's rule, first unplayed
         assertEquals("b", chosen(null, station("s", "88.5 FM", episodeId = "zz"), eps))
+    }
+
+    @Test
+    fun pickedEpisodeResolvesToTheListsFullCopy() {
+        // The feed's pick: id and uri only. The cached list's copy has the description and resume point.
+        val stripped = SpotifyEpisode(id = "e2", uri = "spotify:episode:e2", name = "e2")
+        val full = SpotifyEpisode(
+            id = "e2", uri = "spotify:episode:e2", name = "e2", description = "0:00 Intro 12:30 Part two",
+            resumePoint = SpotifyResumePoint(fullyPlayed = false, resumePositionMs = 600_000L)
+        )
+        val plan = planTune(null, stripped, pl("p1"), listOf(ep("e1"), full), emptyList(), PacingValues()) as TunePlan.Start
+        assertSame(full, plan.episode)
+        // Not in the list: the pick as it is
+        val other = planTune(null, stripped, pl("p1"), listOf(ep("e1")), emptyList(), PacingValues()) as TunePlan.Start
+        assertSame(stripped, other.episode)
+        // List not loaded: the pick as it is
+        val noList = planTune(null, stripped, pl("p1"), null, emptyList(), PacingValues()) as TunePlan.Start
+        assertSame(stripped, noList.episode)
     }
 
     @Test
@@ -533,5 +556,62 @@ class RadioWiringTest {
         latch.pick { picks++ }
         latch.pick { picks++ }   // second tap during the hide animation
         assertEquals(1, picks)
+    }
+
+    /* ---------- Tap a show: episode -> playlist -> tune ---------- */
+
+    @Test
+    fun aTuneInEpisodePickGoesOnToTheTuneInPlaylistSheet() {
+        assertEquals(
+            SheetRequest(SheetKind.PLAYLISTS, "s", SheetOrigin.TUNE_IN),
+            sheetAfterEpisodePick(SheetRequest(SheetKind.EPISODES, "s", SheetOrigin.TUNE_IN))
+        )
+    }
+
+    @Test
+    fun onlyTheTuneInEpisodeSheetChainsAfterAPick() {
+        for (origin in SheetOrigin.values()) for (kind in SheetKind.values()) {
+            if (origin == SheetOrigin.TUNE_IN && kind == SheetKind.EPISODES) continue
+            assertEquals("$kind/$origin", null, sheetAfterEpisodePick(SheetRequest(kind, "s", origin)))
+        }
+    }
+
+    @Test
+    fun dismissingATuneInEpisodeOrPlaylistSheetDropsThePick() {
+        for (origin in SheetOrigin.values()) for (kind in SheetKind.values()) {
+            val expected = origin == SheetOrigin.TUNE_IN && (kind == SheetKind.EPISODES || kind == SheetKind.PLAYLISTS)
+            assertEquals("$kind/$origin", expected, dropsPickOnDismiss(SheetRequest(kind, "s", origin)))
+        }
+    }
+
+    @Test
+    fun droppingTheTapFlowPickRemovesOnlyThatPick() {
+        val tap = SpotifyEpisode(id = "t1")
+        val other = SpotifyEpisode(id = "o1")
+        val pl = SpotifyPlaylist(id = "p")
+        val sel = Selections(episodes = mapOf("s" to tap, "x" to other), playlists = mapOf("s" to pl))
+        val dropped = withoutTapFlowPick(sel, "s", tap)
+        assertEquals(mapOf("x" to other), dropped.episodes)
+        assertEquals(sel.playlists, dropped.playlists)   // playlist picks untouched
+        // A pick made elsewhere (station options) is not the tap flow's: kept.
+        val fromOptions = Selections(episodes = mapOf("s" to other))
+        assertEquals(fromOptions, withoutTapFlowPick(fromOptions, "s", tap))
+        assertEquals(fromOptions, withoutTapFlowPick(fromOptions, "s", null))
+    }
+
+    @Test fun newFirstOrder_stablePartitionNewFirst() {
+        val order = listOf(3, 0, 2, 1)
+        val ids = listOf("a", "b", "c", "d")          // library index -> show id
+        // c (2) and a (0) are new: they come first in their frequency order (0 before 2), rest keep order.
+        assertEquals(listOf(0, 2, 3, 1), newFirstOrder(order, ids, setOf("a", "c")))
+    }
+
+    @Test fun newFirstOrder_noopWhenNoneOrAllNew() {
+        val order = listOf(2, 0, 1)
+        val ids = listOf("a", "b", "c")
+        assertEquals(order, newFirstOrder(order, ids, emptySet()))
+        assertEquals(order, newFirstOrder(order, ids, setOf("zz")))
+        assertEquals(order, newFirstOrder(order, ids, setOf("a", "b", "c")))
+        assertEquals(emptyList<Int>(), newFirstOrder(emptyList(), emptyList(), setOf("a")))
     }
 }
