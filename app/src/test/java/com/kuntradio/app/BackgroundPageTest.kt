@@ -19,7 +19,7 @@ class BackgroundPageTest {
 
     // Review I6: ids with an underscore must reach the first URL, or the page builds a second world at startup.
     @Test fun underscoreIdsReachTheFirstUrl() {
-        for (id in listOf("lounge_auto", "lounge_dark", "lounge_light", "neon_city", "night_drive")) {
+        for (id in listOf("day_night", "moonrail", "skyport", "grotto", "lotus")) {
             assertEquals("$page?theme=$id&dark=1", backgroundPageUrl(id, systemDark = true, skipIntro = false))
         }
     }
@@ -36,7 +36,7 @@ class BackgroundPageTest {
         assertEquals("$page?dark=1", backgroundPageUrl("Lounge_Dark", systemDark = true, skipIntro = false))
         assertEquals("$page?dark=1", backgroundPageUrl("lounge-dark", systemDark = true, skipIntro = false))
         assertEquals("$page?dark=1", backgroundPageUrl("a_very_long_theme_id", systemDark = true, skipIntro = false))
-        assertEquals("$page?dark=1", backgroundPageUrl("neon_city'", systemDark = true, skipIntro = false))
+        assertEquals("$page?dark=1", backgroundPageUrl("grotto'", systemDark = true, skipIntro = false))
     }
 
     @Test fun systemDarkScript() {

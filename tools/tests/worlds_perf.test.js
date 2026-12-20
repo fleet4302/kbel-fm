@@ -132,20 +132,30 @@ test("a stored lower tier is retried upward after a clean minute", () => {
   assert.deepStrictEqual(r.steps.map((e) => e.type + ":" + e.tier), ["up:mid"]);
 });
 
-test("resolveTheme: aliases, lounge_auto, unknown and hostile ids, both dark flags", () => {
-  const ids = new Set(["lounge_dark", "lounge_light", "forest"]);
+test("resolveTheme: aliases, day_night, unknown and hostile ids, both dark flags", () => {
+  const ids = new Set(["moonrail", "skyport", "forest"]);
   const has = (id) => ids.has(id);
   for (const dark of [true, false]) {
-    const lounge = dark ? "lounge_dark" : "lounge_light";
-    assert.strictEqual(resolveTheme("lounge", dark, has), "lounge_dark");
-    assert.strictEqual(resolveTheme("lounge_dark", dark, has), "lounge_dark");
-    assert.strictEqual(resolveTheme("lounge_light", dark, has), "lounge_light");
+    const automatic = dark ? "moonrail" : "skyport";
+    assert.strictEqual(resolveTheme("lounge", dark, has), "moonrail");
+    assert.strictEqual(resolveTheme("moonrail", dark, has), "moonrail");
+    assert.strictEqual(resolveTheme("skyport", dark, has), "skyport");
     assert.strictEqual(resolveTheme("forest", dark, has), "forest");
-    for (const id of ["lounge_auto", "christmas", "coast", "aurora", "neon_city", "reef", "orbit", "night_drive",
+    for (const id of ["day_night", "sunfields", "coast", "aurora", "grotto", "reef", "orbit", "lotus",
       "heaven", "hell", "desert", "rooftop", "", "nonsense", "__proto__", "constructor", "toString", undefined, null, 7])
-      assert.strictEqual(resolveTheme(id, dark, has), lounge, String(id) + " dark=" + dark);
+      assert.strictEqual(resolveTheme(id, dark, has), automatic, String(id) + " dark=" + dark);
   }
-  assert.strictEqual(FALLBACK_ID, "lounge_dark");
+  assert.strictEqual(FALLBACK_ID, "moonrail");
+});
+
+test("retired ids map to registered replacements", () => {
+  const has = id => ["moonrail","skyport","lotus","sunfields","grotto"].includes(id);
+  for (const [id, target] of Object.entries({
+    lounge_dark:"moonrail", lounge_light:"skyport", night_drive:"moonrail",
+    neon_city:"grotto", christmas:"sunfields"
+  })) for (const dark of [true, false]) assert.strictEqual(resolveTheme(id,dark,has),target);
+  assert.strictEqual(resolveTheme("lounge_auto",true,has),"moonrail");
+  assert.strictEqual(resolveTheme("lounge_auto",false,has),"skyport");
 });
 
 console.log(passed + " passed");

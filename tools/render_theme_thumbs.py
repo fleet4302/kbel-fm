@@ -3,7 +3,7 @@
 Loads app/src/main/assets/xmb_bg.html in headless Chrome (SwiftShader WebGL), renders one exact still
 of each world in CROP_TOP (still mode, no intro) at its most characteristic hour, crops a 3:4 window
 around the scene's subject and writes app/src/main/res/drawable-nodpi/theme_<id>.jpg (270x360, JPEG
-quality 82): one per theme id of the app (data/VisualThemes.kt). theme_lounge_auto.jpg is the dark
+quality 82): one per theme id of the app (data/VisualThemes.kt). theme_day_night.jpg is the dark
 lounge on the left half and the light lounge on the right, from the same two frames.
 
 Deterministic: the same inputs give the same frame. Fails (exit 1) on any page error, a near-blank
@@ -35,16 +35,16 @@ MIN_STD = 8.0  # a frame flatter than this is treated as blank
 # Top of the full-width 3:4 crop (412x549 CSS px) per world, chosen to frame its subject.
 # theme id -> (top of the crop in CSS px, hour to render, world time in s). One entry per registered world.
 CROP_TOP = {
-    "lounge_dark": (150, 21.5, 12),   # round window on the alley, lamp, hi-fi and speakers
-    "lounge_light": (150, 13.0, 12),  # the same room over the hills at midday
+    "moonrail": (75, 21, 12),
+    "skyport": (30, 15, 12),
     "forest": (200, 13.0, 12),        # sun shafts over the camp
     "coast": (110, 13.0, 12),         # lighthouse, cove and the camper by day
     "aurora": (100, 22.0, 12),        # curtains over the frozen lake
-    "christmas": (40, 17.3, 12),      # dusk: tree and windows lit, sky still blue
-    "neon_city": (0, 21.5, 12),       # signs on, wet street
+    "sunfields": (65, 17, 12),
+    "grotto": (95, 19, 12),
     "reef": (250, 13.0, 12),          # Snell's window over the coral garden
     "orbit": (90, 6.5, 12),           # sunrise in the cupola
-    "night_drive": (50, 22.0, 12),    # moon over the coast road, dice and dashboard
+    "lotus": (80, 16, 12),
 }
 FRAMES_DIR = sys.argv[sys.argv.index("--frames") + 1] if "--frames" in sys.argv else None
 ONLY = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else None
@@ -96,11 +96,11 @@ def main():
             thumbs[theme] = thumb(frame, top)
             total += save(thumbs[theme], theme, failures)
         browser.close()
-    if "lounge_dark" in thumbs and "lounge_light" in thumbs:
-        # lounge_auto follows the system: the dark room on the left half, the light one on the right
-        auto = thumbs["lounge_dark"].copy()
-        auto.paste(thumbs["lounge_light"].crop((THUMB_W // 2, 0, THUMB_W, THUMB_H)), (THUMB_W // 2, 0))
-        total += save(auto, "lounge_auto", failures)
+    if "moonrail" in thumbs and "skyport" in thumbs:
+        # day_night follows the system: the dark room on the left half, the light one on the right
+        auto = thumbs["moonrail"].copy()
+        auto.paste(thumbs["skyport"].crop((THUMB_W // 2, 0, THUMB_W, THUMB_H)), (THUMB_W // 2, 0))
+        total += save(auto, "day_night", failures)
     print("  total %d B (limit %d)" % (total, MAX_TOTAL_BYTES))
     if total > MAX_TOTAL_BYTES:
         failures.append("total %d B over %d" % (total, MAX_TOTAL_BYTES))

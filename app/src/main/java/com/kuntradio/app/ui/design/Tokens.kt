@@ -24,27 +24,23 @@ object Kf {
      * keeps AA contrast on the dark UI surfaces and caption fade, and stays clear of [OnAirRed].
      */
     private val accents = mapOf(
-        VisualThemes.LOUNGE_DARK to Color(0xFFFFB966),
-        VisualThemes.LOUNGE_LIGHT to Color(0xFFD38931),
+        VisualThemes.MOONRAIL to Color(0xFFA7D2FF),
+        VisualThemes.SKYPORT to Color(0xFFFFD28D),
         "forest" to Color(0xFF7BD88F),
         "coast" to Color(0xFF4FC3F7),
         "aurora" to Color(0xFF5CF2C0),
-        "christmas" to Color(0xFFFF5A8E),
-        "neon_city" to Color(0xFFFF4FD8),
+        "sunfields" to Color(0xFFFFCF57),
+        "grotto" to Color(0xFFCB9CFF),
         "reef" to Color(0xFF2EE6D6),
         "orbit" to Color(0xFF9FB4FF),
-        "night_drive" to Color(0xFFFFA63D)
+        "lotus" to Color(0xFFFF90D3)
     )
 
-    /**
-     * The accent of [themeId]. `lounge_auto` takes the dark or the light lounge's accent from
-     * [systemDark]; any other id is read through the theme migration first (old `lounge` -> dark
-     * lounge, removed or unknown ids -> `lounge_auto`).
-     */
+    /** Day & Night follows the phone appearance. Explicit choices keep their own accent. */
     fun accentFor(themeId: String, systemDark: Boolean): Color {
         val id = migratedThemeId(themeId)
-        val world = if (id == VisualThemes.LOUNGE_AUTO) {
-            if (systemDark) VisualThemes.LOUNGE_DARK else VisualThemes.LOUNGE_LIGHT
+        val world = if (id == VisualThemes.DAY_NIGHT) {
+            if (systemDark) VisualThemes.MOONRAIL else VisualThemes.SKYPORT
         } else id
         return accents.getValue(world)
     }

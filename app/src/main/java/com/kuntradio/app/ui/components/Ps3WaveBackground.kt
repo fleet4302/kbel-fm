@@ -94,7 +94,7 @@ fun Ps3WaveBackground(
     mode: RadioMode,
     theme: String = VisualThemes.DEFAULT,
     acceleratedCycle: Boolean = false,
-    /** The phone's dark mode; `lounge_auto` follows it (sent in the first URL and on every change). */
+    /** The phone's dark mode; `day_night` follows it (sent in the first URL and on every change). */
     systemDark: Boolean = true,
     /** The engine's handoverCount / handoverAtMs (RadioUiState): one page pulse per hand-off. */
     handoverCount: Int = 0,
@@ -164,7 +164,7 @@ fun Ps3WaveBackground(
                             // only the background page counts (not the about:blank of a teardown)
                             if (view == null || view.tag != null || url?.startsWith(BACKGROUND_PAGE) != true) return
                             pageLoaded.value = true
-                            // Dark mode first, so a lounge_auto theme resolves against the app's value (M14)
+                            // Dark mode first, so a day_night theme resolves against the app's value (M14)
                             view.evaluateJavascript(systemDarkJs(currentSystemDark), null)
                             view.evaluateJavascript(
                                 "window.setVisualTheme && window.setVisualTheme('$currentTheme'); window.setAcceleratedCycle && window.setAcceleratedCycle($acceleratedCycle); window.setRadioVisualState && window.setRadioVisualState('$jsMode');",
@@ -253,7 +253,7 @@ fun Ps3WaveBackground(
         }
     }
 
-    // The phone's dark mode changed while the app is open (only lounge_auto shows it; always sent).
+    // The phone's dark mode changed while the app is open (only day_night shows it; always sent).
     LaunchedEffect(systemDark, pageLoaded.value, webViewRef.value) {
         if (pageLoaded.value) webViewRef.value?.evaluateJavascript(systemDarkJs(systemDark), null)
     }

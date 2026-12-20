@@ -19,9 +19,23 @@ import org.junit.Test
 class VisualThemesTest {
 
     private val expectedIds = listOf(
-        "lounge_auto", "lounge_dark", "lounge_light", "forest", "coast", "aurora", "christmas", "neon_city", "reef", "orbit", "night_drive"
+        "day_night", "moonrail", "skyport", "lotus", "sunfields", "grotto", "forest", "coast", "aurora", "reef", "orbit"
     )
-    private val loungeIds = listOf("lounge_auto", "lounge_dark", "lounge_light")
+    private val automaticAndPair = listOf("day_night", "moonrail", "skyport")
+
+    @Test fun retiredWorldsAreReplacedOnce() {
+        val retired = mapOf("night_drive" to "moonrail", "lounge_dark" to "moonrail",
+            "lounge_light" to "skyport", "lounge_auto" to "day_night",
+            "christmas" to "sunfields", "neon_city" to "grotto")
+        for ((old, replacement) in retired) {
+            assertFalse(VisualThemes.isKnown(old))
+            val first = themeMigration(old, false)
+            assertEquals(replacement, first.theme)
+            assertEquals(replacement, first.write)
+            assertNull(themeMigration(first.theme, true).write)
+            assertEquals(replacement, migratedThemeId(old))
+        }
+    }
 
     // ---- theme list ----
 
@@ -29,7 +43,7 @@ class VisualThemesTest {
 
     @Test fun displayNames() = assertEquals(
         listOf(
-            "Lounge Auto", "Lounge Dark", "Lounge Light", "Forest", "Coast", "Aurora", "Christmas", "Neon city", "Reef", "Orbit", "Night drive"
+            "Day & Night", "Moonrail", "Skyport", "Lotus Pond", "Sunfields", "Grotto", "Forest", "Coast", "Aurora", "Reef", "Orbit"
         ),
         VisualThemes.all.map { it.displayName }
     )
@@ -40,7 +54,7 @@ class VisualThemesTest {
         }
     }
 
-    @Test fun defaultIsNightDrive() = assertEquals("night_drive", VisualThemes.DEFAULT)
+    @Test fun defaultIsLotusPond() = assertEquals("lotus", VisualThemes.DEFAULT)
 
     @Test fun everyIdFitsThePageIdPattern() {
         for (id in VisualThemes.all.map { it.id }) assertTrue(id, THEME_ID.matches(id))
@@ -48,24 +62,24 @@ class VisualThemesTest {
 
     // ---- migration (pure) ----
 
-    @Test fun loungesSurviveBothMigrationStates() {
-        for (id in loungeIds) for (done in listOf(false, true)) {
+    @Test fun automaticAndPairSurviveBothMigrationStates() {
+        for (id in automaticAndPair) for (done in listOf(false, true)) {
             val plan = themeMigration(id, done)
             assertEquals(id, plan.theme)
             assertNull(plan.write)
         }
-        for (id in listOf("lounge")) assertEquals(id, "night_drive", migratedThemeId(id))
+        for (id in listOf("lounge")) assertEquals(id, "lotus", migratedThemeId(id))
     }
 
     @Test fun removedThemesMoveToTheDefault() {
-        for (gone in listOf("heaven", "hell", "desert", "rooftop")) assertEquals(gone, "night_drive", migratedThemeId(gone))
+        for (gone in listOf("heaven", "hell", "desert", "rooftop")) assertEquals(gone, "lotus", migratedThemeId(gone))
     }
 
     @Test fun unknownAndEmptyMoveToTheDefault() {
-        assertEquals("night_drive", migratedThemeId("nope"))
-        assertEquals("night_drive", migratedThemeId(""))
-        assertEquals("night_drive", migratedThemeId("Forest"))
-        assertEquals("night_drive", migratedThemeId(null))
+        assertEquals("lotus", migratedThemeId("nope"))
+        assertEquals("lotus", migratedThemeId(""))
+        assertEquals("lotus", migratedThemeId("Forest"))
+        assertEquals("lotus", migratedThemeId(null))
     }
 
     @Test fun validIdsAreKeptUntouched() {
@@ -81,17 +95,17 @@ class VisualThemesTest {
 
     // ---- migration plan (flagged, run once) ----
 
-    @Test fun planKeepsChosenDarkLounge() {
-        val plan = themeMigration(saved = "lounge_dark", alreadyDone = false)
-        assertEquals("lounge_dark", plan.theme)
+    @Test fun planKeepsMoonrail() {
+        val plan = themeMigration(saved = "moonrail", alreadyDone = false)
+        assertEquals("moonrail", plan.theme)
         assertNull(plan.write)
         assertTrue(plan.markDone)
     }
 
     @Test fun planRewritesRemovedTheme() {
         val plan = themeMigration(saved = "heaven", alreadyDone = false)
-        assertEquals("night_drive", plan.theme)
-        assertEquals("night_drive", plan.write)
+        assertEquals("lotus", plan.theme)
+        assertEquals("lotus", plan.write)
         assertTrue(plan.markDone)
     }
 
@@ -104,7 +118,7 @@ class VisualThemesTest {
 
     @Test fun newInstallGetsNightDriveAndStoresNothing() {
         val plan = themeMigration(saved = null, alreadyDone = false)
-        assertEquals("night_drive", plan.theme)
+        assertEquals("lotus", plan.theme)
         assertNull(plan.write)
         assertTrue(plan.markDone)
     }
@@ -121,17 +135,17 @@ class VisualThemesTest {
     }
 
     @Test fun afterTheFlagAValidThemeIsReadAsIs() {
-        val plan = themeMigration(saved = "night_drive", alreadyDone = true)
-        assertEquals("night_drive", plan.theme)
+        val plan = themeMigration(saved = "lotus", alreadyDone = true)
+        assertEquals("lotus", plan.theme)
         assertNull(plan.write)
     }
 
     @Test fun afterTheFlagAStaleValueIsStillReadThroughTheMapping() {
         // Never written by this version; read defensively, not rewritten (the flag is already set).
         val plan = themeMigration(saved = "lounge", alreadyDone = true)
-        assertEquals("night_drive", plan.theme)
+        assertEquals("lotus", plan.theme)
         assertNull(plan.write)
-        assertEquals("night_drive", themeMigration(saved = "hell", alreadyDone = true).theme)
+        assertEquals("lotus", themeMigration(saved = "hell", alreadyDone = true).theme)
     }
 
     // ---- handover pulse ----

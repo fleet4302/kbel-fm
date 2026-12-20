@@ -38,14 +38,14 @@ class SettingsLogicTest {
     @Test fun advancedCollapsedWithClientId() = assertFalse(advancedStartsExpanded("abc123"))
 
     @Test fun themeTilesAreTheElevenStoredIdsInOrder() = assertEquals(
-        listOf("lounge_auto", "lounge_dark", "lounge_light", "forest", "coast", "aurora", "christmas", "neon_city", "reef", "orbit", "night_drive"),
+        listOf("day_night", "moonrail", "skyport", "lotus", "sunfields", "grotto", "forest", "coast", "aurora", "reef", "orbit"),
         ThemeTiles.map { it.id }
     )
 
     @Test fun themeTileNamesAreTheDisplayNames() {
         assertEquals(VisualThemes.all.map { it.displayName }, ThemeTiles.map { it.name })
-        assertEquals("Lounge Auto", ThemeTiles.first().name)
-        assertEquals("Night drive", ThemeTiles.last().name)
+        assertEquals("Day & Night", ThemeTiles.first().name)
+        assertEquals("Orbit", ThemeTiles.last().name)
     }
 
     @Test fun themeGridIsThreeAcrossWithAShortLastRow() {

@@ -10,13 +10,12 @@ KBEL FM is a personal Android app. Pick a podcast and it goes on air: a talk seg
 episode, then a music break from one of your playlists, then back to talk, with radio-style
 handovers in between.
 
-## New in 4.0
+## New in 4.1
 
-- Tap the channel scale on Home and type a station name or channel number. Pick a result to centre its cover without changing the broadcast.
-- Tap the expand icon in the player to see the full world with a compact playback bar. Tap the scenery or press Back to restore the tuner.
-- Search episodes and playlists. On the new episode feed, tap the unheard count to filter the list.
-- Choose Lounge Auto, Lounge Dark or Lounge Light in Settings. Auto follows the phone's appearance. Night Drive remains the default.
-- Every world has new scenery or lighting. Look for the lanterns in the lounge, the wheel on Night Drive and jellyfish in the reef.
+- Open Settings and choose a world. Watch a steam train cross the river in Moonrail, follow airships between floating islands in Skyport, or find the koi under the bridge in Lotus Pond.
+- Sunfields takes you to a windmill in lavender fields. Grotto takes you underground to a waterfall among glowing crystals.
+- Day & Night follows your phone's appearance. Light mode selects Skyport and dark mode selects Moonrail. New installs start at Lotus Pond.
+- Existing Night Drive and Lounge Dark settings move to Moonrail. Lounge Light moves to Skyport, Lounge Auto to Day & Night, Neon City to Grotto and Christmas to Sunfields.
 
 ## What it does
 
@@ -30,9 +29,8 @@ handovers in between.
   can be turned off in Settings, and all of them stay silent when the phone is on silent.
 - **Station options.** Long-press a cover to choose the episode, playlist and pacing before
   tuning in.
-- **Eleven world options** include the lounge (dark, light, or following the phone's
-  dark mode), forest, coast, aurora, Christmas, neon city, reef, orbit and night
-  drive. They follow the real time of day and react to talk, music and each hand-off.
+- **Ten animated worlds** include the five new scenes plus Forest, Coast, Aurora, Reef and Orbit.
+  They follow the time of day and react to talk, music and each hand-off. Tap expand in the player to enjoy the scenery with a compact playback bar.
 - **Startup intro.** A boombox lights up K-B-E-L-F-M.
 - **In-app updates** from this repo's releases.
 

@@ -5,25 +5,25 @@ data class VisualTheme(val id: String, val displayName: String)
 
 /** The background worlds (Worlds v2, v3.6.0), in the order Settings lists them. */
 object VisualThemes {
-    const val LOUNGE_AUTO = "lounge_auto"
-    const val LOUNGE_DARK = "lounge_dark"
-    const val LOUNGE_LIGHT = "lounge_light"
+    const val DAY_NIGHT = "day_night"
+    const val MOONRAIL = "moonrail"
+    const val SKYPORT = "skyport"
 
     /** New installs, and anyone whose saved world is gone. */
-    const val DEFAULT = "night_drive"
+    const val DEFAULT = "lotus"
 
     val all: List<VisualTheme> = listOf(
-        VisualTheme(LOUNGE_AUTO, "Lounge Auto"),
-        VisualTheme(LOUNGE_DARK, "Lounge Dark"),
-        VisualTheme(LOUNGE_LIGHT, "Lounge Light"),
+        VisualTheme(DAY_NIGHT, "Day & Night"),
+        VisualTheme(MOONRAIL, "Moonrail"),
+        VisualTheme(SKYPORT, "Skyport"),
+        VisualTheme("lotus", "Lotus Pond"),
+        VisualTheme("sunfields", "Sunfields"),
+        VisualTheme("grotto", "Grotto"),
         VisualTheme("forest", "Forest"),
         VisualTheme("coast", "Coast"),
         VisualTheme("aurora", "Aurora"),
-        VisualTheme("christmas", "Christmas"),
-        VisualTheme("neon_city", "Neon city"),
         VisualTheme("reef", "Reef"),
-        VisualTheme("orbit", "Orbit"),
-        VisualTheme("night_drive", "Night drive")
+        VisualTheme("orbit", "Orbit")
     )
 
     private val ids: Set<String> = all.mapTo(HashSet()) { it.id }
@@ -34,11 +34,15 @@ object VisualThemes {
 /**
  * The world a saved theme id stands for: a listed world is kept. The
  * removed worlds (heaven, hell, desert, rooftop), unknown ids and no value at all are
- * [VisualThemes.DEFAULT] (night_drive). Idempotent.
+ * [VisualThemes.DEFAULT] (lotus). Idempotent.
  */
-fun migratedThemeId(saved: String?): String = when {
-    VisualThemes.isKnown(saved) -> saved!!
-    else -> VisualThemes.DEFAULT
+fun migratedThemeId(saved: String?): String = when (saved) {
+    "night_drive", "lounge_dark" -> VisualThemes.MOONRAIL
+    "lounge_light" -> VisualThemes.SKYPORT
+    "lounge_auto" -> VisualThemes.DAY_NIGHT
+    "neon_city" -> "grotto"
+    "christmas" -> "sunfields"
+    else -> saved?.takeIf { VisualThemes.isKnown(it) } ?: VisualThemes.DEFAULT
 }
 
 /**

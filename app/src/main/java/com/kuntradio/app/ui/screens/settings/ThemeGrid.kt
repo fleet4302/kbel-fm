@@ -56,18 +56,18 @@ private val NameFade = Brush.verticalGradient(
 /** The Settings thumbnail of each world (`theme_<id>` in drawable-nodpi). */
 @DrawableRes
 private fun themePicture(id: String): Int = when (id) {
-    "lounge_auto" -> R.drawable.theme_lounge_auto
-    "lounge_dark" -> R.drawable.theme_lounge_dark
-    "lounge_light" -> R.drawable.theme_lounge_light
+    "day_night" -> R.drawable.theme_day_night
+    "moonrail" -> R.drawable.theme_moonrail
+    "skyport" -> R.drawable.theme_skyport
     "forest" -> R.drawable.theme_forest
     "coast" -> R.drawable.theme_coast
     "aurora" -> R.drawable.theme_aurora
-    "christmas" -> R.drawable.theme_christmas
-    "neon_city" -> R.drawable.theme_neon_city
+    "sunfields" -> R.drawable.theme_sunfields
+    "grotto" -> R.drawable.theme_grotto
     "reef" -> R.drawable.theme_reef
     "orbit" -> R.drawable.theme_orbit
-    "night_drive" -> R.drawable.theme_night_drive
-    else -> R.drawable.theme_lounge_auto
+    "lotus" -> R.drawable.theme_lotus
+    else -> R.drawable.theme_day_night
 }
 
 /**

@@ -51,7 +51,7 @@ function start() {
   window.setIntroLanding = (xCss, yCss, sizeCss) => engine.setIntroLanding(xCss, yCss, sizeCss);
   // ---- new in worlds v2
   window.handoverPulse = () => engine.pulse(); // ENV.pulse 1 -> 0 over ~2.5 s
-  window.setSystemDark = (dark) => engine.setDark(dark === true || dark === 1 || dark === '1' || dark === 'true'); // lounge_auto follows it live
+  window.setSystemDark = (dark) => engine.setDark(dark === true || dark === 1 || dark === '1' || dark === 'true'); // day_night follows it live
   // ---- dev / tests
   window.__frame = (t) => engine.renderAt(Number(t) || 0);
   window.__setEnv = (e) => {

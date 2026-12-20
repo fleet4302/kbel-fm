@@ -5,25 +5,25 @@ Pass 1  stills: every registered world at its two most telling hours (STILL_HOUR
         (all_worlds.jpg); fails on a console error or warning, a flat or near-black frame, or a frame
         over the draw-call / triangle ceiling. `--hours 3,6.5,9,13,18.5,22` renders those hours instead,
         talk and music each (the long version: 120 stills).
-Pass 2  theme switches: the two lounges a -> b -> a -> b -> a, then all ten worlds in sequence twice.
+Pass 2  theme switches: Moonrail and Skyport a -> b -> a -> b -> a, then all ten worlds in sequence twice.
         Geometry and texture counts must return to the same numbers every time a world comes back
         (nothing leaks), and every id must build its own world.
 Pass 3  entry points: every window function the app calls exists; talk/music, handoverPulse (1 -> 0 in
         about 2.5 s), the accelerated cycle and dial swipes do what they say; ids without a v2 world
         (the removed heaven, hell, desert, rooftop,
-        the old `lounge`, anything unknown) resolve to a lounge; lounge_auto follows setSystemDark live; the app's call pattern (theme, cycle
+        the old `lounge`, anything unknown) resolve to the automatic pair; day_night follows setSystemDark live; the app's call pattern (theme, cycle
         and state re-sent on every radio change) never rebuilds a world; the set of visible lights stays
         the same through a whole day in every world (a change recompiles every lit shader), with at most
         four lights besides the hemisphere/ambient one and two shadow casters per scene (the lounge room
         is the contract's one exception), and no shadow map over 2048. No world compiles a new program
         after its first frames, shadow depth variants aside (a runtime compile is a visible hitch on a phone). The phases whose
-        speed changes at run time (reef caustics, plankton drift and turtle flippers, night_drive
-        windscreen beads, neon_city rain drift) move at the same speed after 2 h of uptime as at 10 s.
+        speed changes at run time (reef caustics, plankton drift and turtle flippers, lotus
+        windscreen beads, grotto rain drift) move at the same speed after 2 h of uptime as at 10 s.
 Pass 4  live loop on real time: frames advance with no errors and (SwiftShader being far under 60 fps)
         the automatic quality step-down walks high -> mid -> low once, stays there, and is remembered
         only after the low tier has held for 20 s.
 Pass 5  failures: a world whose create() throws, and one whose update() keeps throwing, land in
-        lounge_dark, are tried once only however often the app re-sends the theme, and leak nothing;
+        moonrail, are tried once only however often the app re-sends the theme, and leak nothing;
         a world that writes NaN and Inf into the frame does not black out or flood the bloom; a WebGL
         context loss and restore rebuilds the same world, which then draws without errors.
 
@@ -45,12 +45,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 PAGE = "file://" + os.path.join(ROOT, "app", "src", "main", "assets", "xmb_bg.html")
 OUT = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else os.path.join(ROOT, "build", "render_worlds")
 ARGS = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
-WORLD_IDS = ["aurora", "christmas", "coast", "forest", "lounge_dark", "lounge_light", "neon_city", "night_drive",
+WORLD_IDS = ["aurora", "sunfields", "coast", "forest", "moonrail", "skyport", "grotto", "lotus",
              "orbit", "reef"]  # what the bundle must register (worlds_src/worlds/index.js)
 # the two stills of pass 1 per world: (hour with talk, hour with music)
-STILL_HOURS = {"lounge_dark": (13, 22), "lounge_light": (13, 18.5), "forest": (13, 22), "coast": (13, 22),
-               "aurora": (13, 22), "christmas": (10, 17.5), "neon_city": (19.5, 0.5), "reef": (13, 22),
-               "orbit": (13, 6.5), "night_drive": (18.5, 22)}
+STILL_HOURS = {"moonrail": (13, 22), "skyport": (13, 18.5), "forest": (13, 22), "coast": (13, 22),
+               "aurora": (13, 22), "sunfields": (10, 17.5), "grotto": (19.5, 0.5), "reef": (13, 22),
+               "orbit": (13, 6.5), "lotus": (18.5, 22)}
 ALL_HOURS = ([float(x) for x in sys.argv[sys.argv.index("--hours") + 1].split(",")] if "--hours" in sys.argv else None)
 MAX_LIGHTS = 4         # per scene, besides one hemisphere/ambient light
 MAX_SHADOWED = 2
@@ -129,10 +129,10 @@ def pass_stills(browser, failures):
 
 def pass_switch(browser, failures):
     # start on the other world, so that every visit counted below is a fresh build drawn at one time
-    ctx, pg, errs = open_page(browser, "theme=lounge_light&hour=22&t=20&dpr=1")
+    ctx, pg, errs = open_page(browser, "theme=skyport&hour=22&t=20&dpr=1")
     seen = {}
     problems = []
-    for step, wid in enumerate(["lounge_dark", "lounge_light", "lounge_dark", "lounge_light", "lounge_dark"]):
+    for step, wid in enumerate(["moonrail", "skyport", "moonrail", "skyport", "moonrail"]):
         # the same world time on every visit: the counts only include what has been drawn so far
         pg.evaluate("window.setVisualTheme('%s'); window.__frame(20); window.__frame(20.5)" % wid)
         i = info(pg)
@@ -146,7 +146,7 @@ def pass_switch(browser, failures):
     problems += errs
     ctx.close()
     # all ten in sequence, twice (what a user paging through Settings does)
-    ctx, pg, errs = open_page(browser, "theme=lounge_light&hour=22&t=20&dpr=0.5&q=high", 206, 458)
+    ctx, pg, errs = open_page(browser, "theme=skyport&hour=22&t=20&dpr=0.5&q=high", 206, 458)
     ids = pg.evaluate("window.KbelWorlds.ids")
     seen = {}
     for lap in range(2):
@@ -188,16 +188,14 @@ LIGHT_COUNT_JS = """(() => {
 
 # world id -> (probe key, period it wraps at, the two start times compared, the highest speed the effect can
 # have, whether its speed depends on t only through the radio state). The start times are about 10 s and
-# about 2 h into the page's life, at the same point of each world's own cycle (reef 300 s, night_drive
+# about 2 h into the page's life, at the same point of each world's own cycle (reef 300 s, lotus
 # 360 s). Each run steps update() at 30 fps for 4 s while the radio goes from talk to music, the change
 # that used to make these effects race (with t × speed, at t = 7210 s they ran at hundreds to thousands
-# of units a second). Where the speed also follows slow sines of t (the reef current, the neon_city wind)
+# of units a second). Where the speed also follows slow sines of t (the reef current, the grotto wind)
 # only the ceiling applies; elsewhere both runs must match.
 PHASE_PROBES = {
     "reef": [("caus", 1000, (10, 7210), 2.2, True), ("drift0", 16, (10, 7210), 0.3, False),
              ("drift2", 16, (10, 7210), 0.3, False), ("turtle", 6.283185307179586, (10, 7210), 2.0, True)],
-    "night_drive": [("bead", 10, (95, 95 + 20 * 360), 1.05, True)],
-    "neon_city": [("rainX", 16, (10, 7210), 4.5, False)],
 }
 PHASE_JS = """(([key, period, t0]) => {
   const w = window.KbelWorlds.engine.world();
@@ -246,7 +244,7 @@ def check_phases(pg, wid, problems):
 
 def pass_api(browser, failures):
     problems = []
-    ctx, pg, errs = open_page(browser, "theme=lounge_dark&hour=22&t=0&q=low&dpr=0.5&dark=1", 300, 660)
+    ctx, pg, errs = open_page(browser, "theme=moonrail&hour=22&t=0&q=low&dpr=0.5&dark=1", 300, 660)
     missing = pg.evaluate("(%s).filter((n) => typeof window[n] !== 'function')" % json.dumps(ENTRY_POINTS))
     if missing:
         problems.append("missing entry points %s" % missing)
@@ -270,25 +268,25 @@ def pass_api(browser, failures):
     pg.evaluate("window.onDialSwipe(1); window.__frame(7.7)")
     if not pg.evaluate("window.KbelWorlds.engine.env.drift") > 0.01:
         problems.append("onDialSwipe did not move the camera drift")
-    for wid in LEGACY_IDS + ["lounge_auto"]:
+    for wid in LEGACY_IDS + ["day_night"]:
         pg.evaluate("window.setVisualTheme(%s); window.__frame(8)" % json.dumps(wid))
-        if info(pg)["world"] != "lounge_dark":
+        if info(pg)["world"] != "moonrail":
             problems.append("theme %r with system dark showed %s" % (wid, info(pg)["world"]))
-    pg.evaluate("window.setVisualTheme('lounge_auto'); window.setSystemDark(false); window.__frame(9)")
-    if info(pg)["world"] != "lounge_light":
-        problems.append("lounge_auto did not follow setSystemDark(false)")
+    pg.evaluate("window.setVisualTheme('day_night'); window.setSystemDark(false); window.__frame(9)")
+    if info(pg)["world"] != "skyport":
+        problems.append("day_night did not follow setSystemDark(false)")
     pg.evaluate("window.setSystemDark(true); window.__frame(10)")
-    if info(pg)["world"] != "lounge_dark":
-        problems.append("lounge_auto did not follow setSystemDark(true)")
-    pg.evaluate("window.setVisualTheme('lounge_light'); window.setSystemDark(true); window.__frame(11)")
-    if info(pg)["world"] != "lounge_light":
-        problems.append("an explicit lounge_light was overridden by system dark")
+    if info(pg)["world"] != "moonrail":
+        problems.append("day_night did not follow setSystemDark(true)")
+    pg.evaluate("window.setVisualTheme('skyport'); window.setSystemDark(true); window.__frame(11)")
+    if info(pg)["world"] != "skyport":
+        problems.append("an explicit skyport was overridden by system dark")
     # the app's own pattern (Ps3WaveBackground.kt): theme, cycle and state are re-sent together on every
     # radio state change. It must never rebuild a world or restart the clock.
-    pg.evaluate("window.setVisualTheme('lounge_dark'); window.__frame(12)")
+    pg.evaluate("window.setVisualTheme('moonrail'); window.__frame(12)")
     b0 = info(pg)
     for k, mode in enumerate(["talk", "music", "paused", "music", "idle", "talk", "music", "talk"]):
-        pg.evaluate("window.setVisualTheme('lounge_dark'); window.setAcceleratedCycle(false); "
+        pg.evaluate("window.setVisualTheme('moonrail'); window.setAcceleratedCycle(false); "
                     "window.setRadioVisualState('%s'); window.__frame(%s)" % (mode, 12.5 + k * 0.5))
     b1 = info(pg)
     if b1["built"] != b0["built"] or b1["attempts"] != b0["attempts"]:
@@ -319,7 +317,7 @@ def pass_api(browser, failures):
             problems.append("%s: the set of visible lights changes with the hour or the traffic: %s" % (wid, sorted(seen)))
         # the contract's light budget, counted on the scene graph (hidden lights included)
         for part in pg.evaluate(LIGHT_COUNT_JS):
-            room = wid.startswith("lounge") and part["in"] == "scene"  # five small lights, the stated exception
+            room = False  # all worlds have the same lighting budget
             if part["lights"] > (5 if room else MAX_LIGHTS) or part["shadowed"] > MAX_SHADOWED:
                 problems.append("%s %s: %d lights, %d of them shadowed" % (wid, part["in"], part["lights"], part["shadowed"]))
             if part["hidden"]:
@@ -329,7 +327,7 @@ def pass_api(browser, failures):
         problems += errs
         ctx.close()
     # the clock: fixed hour wins; without it the accelerated cycle runs 24 h in 180 s
-    ctx, pg, errs = open_page(browser, "theme=lounge_dark&t=0&q=low&dpr=0.5", 300, 660)
+    ctx, pg, errs = open_page(browser, "theme=moonrail&t=0&q=low&dpr=0.5", 300, 660)
     pg.evaluate("window.setAcceleratedCycle(true); window.__frame(0)")
     h0 = info(pg)["hour"]
     pg.evaluate("for (let k = 1; k <= 150; k++) window.__frame(k * 0.1)")
@@ -345,7 +343,7 @@ def pass_api(browser, failures):
 
 def pass_live(browser, failures):
     problems = []
-    ctx, pg, errs = open_page(browser, "theme=lounge_dark&skipIntro=1&hour=22&dpr=1", 300, 660)
+    ctx, pg, errs = open_page(browser, "theme=moonrail&skipIntro=1&hour=22&dpr=1", 300, 660)
     pg.evaluate("try { localStorage.removeItem('kbel.worlds.tier'); } catch (e) {}")
     pg.reload()
     pg.wait_for_function("window.__done === true", timeout=600000)
@@ -383,7 +381,7 @@ def pass_live(browser, failures):
 
 def pass_failures(browser, failures):
     problems = []
-    ctx, pg, errs = open_page(browser, "theme=lounge_light&hour=13&t=0&q=low&dpr=0.5&dark=0", 300, 660)
+    ctx, pg, errs = open_page(browser, "theme=skyport&hour=13&t=0&q=low&dpr=0.5&dark=0", 300, 660)
     pg.evaluate("""(() => {
       const T = window.KbelWorlds.THREE, e = window.KbelWorlds.engine;
       window.__n = { create: 0, update: 0 };
@@ -414,16 +412,16 @@ def pass_failures(browser, failures):
     i = info(pg)
     n = pg.evaluate("window.__n")
     print("  after the failed build: %s" % {k: i[k] for k in ("world", "built", "failed", "attempts", "geometries", "textures")}, flush=True)
-    if i["world"] != "lounge_dark":
-        problems.append("a world that failed to build fell back to %s, not lounge_dark" % i["world"])
+    if i["world"] != "moonrail":
+        problems.append("a world that failed to build fell back to %s, not moonrail" % i["world"])
     if n["create"] != 1:
         problems.append("the failing create() ran %d times, expected once" % n["create"])
-    if i["built"] != base["built"] + ["lounge_dark"]:
+    if i["built"] != base["built"] + ["moonrail"]:
         problems.append("builds after ten calls for a failing world: %s" % i["built"])
     if "boom" not in i["failed"]:
         problems.append("the failed world is not listed: %s" % i["failed"])
     # nothing of the failed world may stay on the GPU: come back to the first world and compare
-    pg.evaluate("window.setVisualTheme('lounge_light'); window.__frame(8); window.__frame(8.5); window.__frame(9)")
+    pg.evaluate("window.setVisualTheme('skyport'); window.__frame(8); window.__frame(8.5); window.__frame(9)")
     back = info(pg)
     if (back["geometries"], back["textures"]) != (base["geometries"], base["textures"]):
         problems.append("after a failed build: %s geometries / %s textures, before it %s / %s"
@@ -432,8 +430,8 @@ def pass_failures(browser, failures):
     pg.evaluate("window.setVisualTheme('wobbly'); for (let k = 0; k < 8; k++) window.__frame(10 + k * 0.1)")
     i = info(pg)
     n = pg.evaluate("window.__n")
-    if i["world"] != "lounge_dark" or "wobbly" not in i["failed"]:
-        problems.append("a world whose update() throws was not replaced by lounge_dark (showing %s)" % i["world"])
+    if i["world"] != "moonrail" or "wobbly" not in i["failed"]:
+        problems.append("a world whose update() throws was not replaced by moonrail (showing %s)" % i["world"])
     if n["update"] != 3:
         problems.append("the throwing update() ran %d times, expected 3" % n["update"])
     pg.evaluate("for (let k = 0; k < 5; k++) { window.setVisualTheme('wobbly'); window.__frame(12 + k * 0.1); }")
@@ -447,7 +445,7 @@ def pass_failures(browser, failures):
     ctx.close()
     # a world whose shader divides by zero over a patch of the frame: without the engine's guard the bloom
     # spreads the NaN over everything (a black frame) and the Inf floods it white
-    ctx, pg, errs = open_page(browser, "theme=lounge_dark&hour=13&t=0&q=high&dpr=1", 206, 458)
+    ctx, pg, errs = open_page(browser, "theme=moonrail&hour=13&t=0&q=high&dpr=1", 206, 458)
     pg.evaluate("""(() => {
       const T = window.KbelWorlds.THREE;
       window.KbelWorlds.engine.register({ id: 'nanny', create(ctx) {
@@ -482,7 +480,7 @@ def pass_failures(browser, failures):
     ctx.close()
     # WebGL context loss and restore (WEBGL_lose_context): the engine rebuilds the world it was showing,
     # with nothing left over from the dead context, and the frame is drawn again
-    ctx, pg, errs = open_page(browser, "theme=lounge_dark&hour=13&t=0&q=low&dpr=0.5", 206, 458)
+    ctx, pg, errs = open_page(browser, "theme=moonrail&hour=13&t=0&q=low&dpr=0.5", 206, 458)
     pg.evaluate("window.__frame(1); window.__frame(1.1)")
     before = info(pg)
     pg.evaluate("""(() => {

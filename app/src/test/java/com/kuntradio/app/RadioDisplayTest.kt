@@ -115,30 +115,30 @@ class RadioDisplayTest {
     // ---- tokens ----
 
     // Every listed world.
-    private val themeIds = listOf("lounge_auto", "lounge_dark", "lounge_light", "forest", "coast", "aurora", "christmas", "neon_city", "reef", "orbit", "night_drive")
+    private val themeIds = listOf("day_night", "moonrail", "skyport", "forest", "coast", "aurora", "sunfields", "grotto", "reef", "orbit", "lotus")
 
     @Test fun accentsAreThePerWorldColours() {
         val expected = mapOf(
             "forest" to Color(0xFF7BD88F),
             "coast" to Color(0xFF4FC3F7),
             "aurora" to Color(0xFF5CF2C0),
-            "christmas" to Color(0xFFFF5A8E),
-            "neon_city" to Color(0xFFFF4FD8),
+            "sunfields" to Color(0xFFFFCF57),
+            "grotto" to Color(0xFFCB9CFF),
             "reef" to Color(0xFF2EE6D6),
             "orbit" to Color(0xFF9FB4FF),
-            "night_drive" to Color(0xFFFFA63D)
+            "lotus" to Color(0xFFFF90D3)
         )
         for ((id, c) in expected) for (dark in listOf(true, false)) assertEquals(id, c, Kf.accentFor(id, dark))
     }
 
     @Test fun unknownThemesUseTheDefaultWorldsAccent() {
-        assertEquals(Color(0xFFFFB966), Kf.accentFor("lounge_auto", true))
-        assertEquals(Color(0xFFD38931), Kf.accentFor("lounge_auto", false))
-        assertEquals(Color(0xFFFFB966), Kf.accentFor("lounge_dark", false))
-        assertEquals(Color(0xFFD38931), Kf.accentFor("lounge_light", true))
+        assertEquals(Color(0xFFA7D2FF), Kf.accentFor("day_night", true))
+        assertEquals(Color(0xFFFFD28D), Kf.accentFor("day_night", false))
+        assertEquals(Color(0xFFA7D2FF), Kf.accentFor("moonrail", false))
+        assertEquals(Color(0xFFFFD28D), Kf.accentFor("skyport", true))
         for (id in listOf("lounge", "nope")) {
-            assertEquals(id, Kf.accentFor("night_drive", true), Kf.accentFor(id, true))
-            assertEquals(id, Kf.accentFor("night_drive", false), Kf.accentFor(id, false))
+            assertEquals(id, Kf.accentFor("lotus", true), Kf.accentFor(id, true))
+            assertEquals(id, Kf.accentFor("lotus", false), Kf.accentFor(id, false))
         }
     }
 
@@ -151,7 +151,7 @@ class RadioDisplayTest {
     }
 
     @Test fun accentsAreDistinctAndNotOnAirRed() {
-        val accents = themeIds.filterNot { it == "lounge_auto" }.map { Kf.accentFor(it, true) }
+        val accents = themeIds.filterNot { it == "day_night" }.map { Kf.accentFor(it, true) }
         assertEquals(accents.size, accents.toSet().size)
         assertTrue(Kf.OnAirRed !in accents)
     }

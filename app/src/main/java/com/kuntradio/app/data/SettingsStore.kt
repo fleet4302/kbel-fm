@@ -23,7 +23,7 @@ class SettingsStore(context: Context) {
         private const val KEY_HOURLY_SIGNAL = "hourly_signal_enabled"
         private const val KEY_NEW_EPISODE_ALERTS = "new_episode_alerts"
         /** One-time Worlds v2 theme migration (v3.6.0), see [themeMigration]. */
-        private const val KEY_THEME_MIGRATED_V360 = "visual_theme_migrated_v360"
+        private const val KEY_THEME_MIGRATED_V410 = "visual_theme_migrated_v410"
         const val DEFAULT_THEME = VisualThemes.DEFAULT
     }
 
@@ -63,18 +63,13 @@ class SettingsStore(context: Context) {
     )
     val newEpisodeAlerts: StateFlow<Boolean> = _newEpisodeAlerts.asStateFlow()
 
-    /**
-     * The saved theme, through the one-time Worlds v2 migration: `lounge` becomes `lounge_dark`, the
-     * removed worlds and unknown ids `lounge_auto`, a current id is kept. Runs where the theme is
-     * first read (a small SharedPreferences write, same file); the flag is committed together with
-     * the new value, so a kill in between simply runs it again with the same result.
-     */
+    /** Migrate retired selections once without touching saved stations or progress. */
     private fun loadTheme(): String {
-        val plan = themeMigration(prefs.getString(KEY_THEME, null), prefs.getBoolean(KEY_THEME_MIGRATED_V360, false))
+        val plan = themeMigration(prefs.getString(KEY_THEME, null), prefs.getBoolean(KEY_THEME_MIGRATED_V410, false))
         if (plan.markDone) {
             val edit = prefs.edit()
             plan.write?.let { edit.putString(KEY_THEME, it) }
-            edit.putBoolean(KEY_THEME_MIGRATED_V360, true).apply()
+            edit.putBoolean(KEY_THEME_MIGRATED_V410, true).apply()
         }
         return plan.theme
     }

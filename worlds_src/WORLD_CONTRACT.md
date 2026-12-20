@@ -56,7 +56,7 @@ export default { id: 'forest', create };          // or an array of such objects
 
 `id` is the theme id the app sends (`^[a-z_]{1,16}$`, the same pattern `BackgroundPage.kt` accepts for the
 page URL). An id that is not registered (the removed heaven / hell / desert / rooftop, anything unknown)
-resolves to a lounge in `resolve.js`; a new world also needs its entry in the app's theme list
+resolves to the automatic pair in `resolve.js`; a new world also needs its entry in the app's theme list
 (`data/VisualThemes.kt`), an accent colour and a thumbnail (`tools/render_theme_thumbs.py`).
 
 `create` must not start timers, add DOM listeners, fetch anything, or keep module-level state: a world
@@ -100,10 +100,10 @@ is built and torn down many times (theme switches, quality changes, lost GL cont
 - `env.pulse` 1 -> 0 over ~2.5 s on each talk <-> music handover (`window.handoverPulse()`): give it one
   clear, short moment (a gust, a flare of the practical lights, a flock lifting).
 - `env.drift` -1..1, decaying: dial swipes. Nudge the camera sideways a little.
-- `env.dark` system dark mode as last reported (only `lounge_auto` needs it).
+- `env.dark` system dark mode as last reported (only `day_night` needs it).
 
 When a world fails. If `create` throws (or does not return `{ scene, camera, update }`), or `update`
-throws on three frames in a row, the engine logs one warning, shows `lounge_dark` instead and does
+throws on three frames in a row, the engine logs one warning, shows `moonrail` instead and does
 not try that world again until the page is reloaded, however often the app re-sends the theme. After a
 failed `create` it disposes what you passed to `ctx.track` and every scene `create` had already drawn
 (a cube capture, `ctx.envFromScene(scene)`); so `ctx.track` a render target on the line that creates it.

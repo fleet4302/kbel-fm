@@ -25,8 +25,8 @@
   KBEL FM background (worlds v2, Three.js r182). Everything lives in worlds.bundle.js, built from
   worlds_src/ by tools/build_worlds.sh; the boombox model stays a separate data script.
 
-  URL parameters: theme=<id> (lounge_auto | lounge_dark | lounge_light | ...; unknown ids resolve to a lounge),
-    skipIntro=1, dark=0|1 (system dark mode for lounge_auto), hour=<0..24> (fixed clock),
+  URL parameters: theme=<id> (day_night | moonrail | skyport | ...; unknown ids resolve to a lounge),
+    skipIntro=1, dark=0|1 (system dark mode for day_night), hour=<0..24> (fixed clock),
     mode=talk|music|paused|idle (also radio=), introT=<s> (frozen intro), pulse=<0..1>,
     q=high|mid|low (fixed quality tier), dpr=<cap>, t=<s> (deterministic still; then window.__frame(t)).
   Entry points called by the app: setVisualTheme(id), setRadioVisualState(mode), setAcceleratedCycle(bool),

@@ -3,7 +3,7 @@
 Runs headless Chrome (SwiftShader WebGL) through Playwright against the real WebView page, loaded
 from file:// exactly as the app loads it.
 
-Pass 1  frames: lounge_dark and lounge_light at 412x915 (plus lounge_dark at 915x412 and 360x1000),
+Pass 1  frames: moonrail and skyport at 412x915 (plus moonrail at 915x412 and 360x1000),
         ?introT = 0.3, 0.8, 1.2, 1.6, 2.2, 2.8. Saves a PNG of each, fails on any console or
         page error, on a PNG under 20 KB, or when the radio is missing from the frame (each frame
         is compared with a skipIntro=1 render made under the same frozen clock).
@@ -39,8 +39,8 @@ DATA_SCRIPT = "kunt_fm_boombox_data.js"
 OUT = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else os.path.join(ROOT, "build", "render_intro")
 
 TIMES = [0.3, 0.8, 1.2, 1.6, 2.2, 2.8]
-CONFIGS = [("lounge_dark", 412, 915), ("lounge_light", 412, 915),
-           ("lounge_dark", 915, 412), ("lounge_dark", 360, 1000)]
+CONFIGS = [("moonrail", 412, 915), ("skyport", 412, 915),
+           ("moonrail", 915, 412), ("moonrail", 360, 1000)]
 FIRST = CONFIGS[0][0]
 Q = "&q=low"                 # quality tier for every page of this test
 HOUR = 10.5
@@ -296,14 +296,14 @@ def pass_guards(browser, failures):
 
 def pass_first_world(browser, failures):
     """The page builds the world from ?theme= first and only that one; ids without a world land in a lounge."""
-    cases = [("theme=lounge_dark&skipIntro=1", ["lounge_dark"]), ("theme=lounge_light", ["lounge_light"]),
-             ("theme=lounge&skipIntro=1&dark=0", ["lounge_dark"]),
-             ("theme=lounge_auto&skipIntro=1&dark=1", ["lounge_dark"]),
-             ("theme=lounge_auto&skipIntro=1&dark=0", ["lounge_light"]),
-             ("theme=forest&skipIntro=1&dark=1", ["forest"]), ("theme=night_drive&skipIntro=1&dark=0", ["night_drive"]),
-             ("theme=hell&skipIntro=1&dark=0", ["lounge_light"]), ("theme=rooftop&skipIntro=1&dark=1", ["lounge_dark"]),
-             ("theme=bogus&skipIntro=1&dark=1", ["lounge_dark"]), ("theme=__proto__&skipIntro=1&dark=1", ["lounge_dark"]),
-             ("skipIntro=1&dark=0", ["lounge_light"])]
+    cases = [("theme=moonrail&skipIntro=1", ["moonrail"]), ("theme=skyport", ["skyport"]),
+             ("theme=lounge&skipIntro=1&dark=0", ["moonrail"]),
+             ("theme=day_night&skipIntro=1&dark=1", ["moonrail"]),
+             ("theme=day_night&skipIntro=1&dark=0", ["skyport"]),
+             ("theme=forest&skipIntro=1&dark=1", ["forest"]), ("theme=lotus&skipIntro=1&dark=0", ["lotus"]),
+             ("theme=hell&skipIntro=1&dark=0", ["skyport"]), ("theme=rooftop&skipIntro=1&dark=1", ["moonrail"]),
+             ("theme=bogus&skipIntro=1&dark=1", ["moonrail"]), ("theme=__proto__&skipIntro=1&dark=1", ["moonrail"]),
+             ("skipIntro=1&dark=0", ["skyport"])]
     problems = []
     for query, want in cases:
         pg = Page(browser, 300, 660, fake_clock=False)
@@ -312,13 +312,13 @@ def pass_first_world(browser, failures):
         built = pg.page.evaluate("window.KbelWorlds.info().built")
         if built != want:
             problems.append("%s built %s, expected %s" % (query, built, want))
-        if query == "theme=lounge_light":
+        if query == "theme=skyport":
             # The later Android theme switch still works on top of the first world.
-            pg.page.evaluate("window.setVisualTheme('lounge_dark')")
+            pg.page.evaluate("window.setVisualTheme('moonrail')")
             pg.page.wait_for_timeout(200)
             built = pg.page.evaluate("window.KbelWorlds.info().built")
-            if built != ["lounge_light", "lounge_dark"]:
-                problems.append("setVisualTheme('lounge_dark') after lounge_light built %s" % built)
+            if built != ["skyport", "moonrail"]:
+                problems.append("setVisualTheme('moonrail') after skyport built %s" % built)
         problems += ["%s: %s" % (query, e) for e in pg.errors]
         pg.close()
     print("  first world follows ?theme=: %s" % ("ok" if not problems else "FAIL"), flush=True)

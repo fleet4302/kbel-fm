@@ -289,7 +289,7 @@ export function createEngine({ container, worlds, params, intro: IntroApi, resol
   });
   renderer.shadowMap.enabled = true;
   // r182 has no PCFSoft any more: asking for it compiled every shader with unfiltered (basic) shadow lookups,
-  // and both lounges were approved looking like that. Ask for it by name; PCFShadowMap would soften and
+  // use the same filtering for existing assets. PCFShadowMap would soften and
   // lighten the approved shadows (see WORLD_CONTRACT.md section 3).
   renderer.shadowMap.type = THREE.BasicShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; // applied once, by the OutputPass
@@ -475,7 +475,7 @@ export function createEngine({ container, worlds, params, intro: IntroApi, resol
   };
   const size = { w: vp.w, h: vp.h, aspect: vp.w / vp.h };
   let active = null; // { id, world, tracked[] }
-  let wantId = params.get('theme') || 'lounge_auto';
+  let wantId = params.get('theme') || 'day_night';
   const built = []; // ids in build order (debug + tests)
   let attempts = 0; // create() calls, including the ones that threw
   let fadeAt = -1e9;
@@ -694,11 +694,11 @@ export function createEngine({ container, worlds, params, intro: IntroApi, resol
 
   /**
    * Shows the world for a theme id. A world that failed is never tried again in this page's life: the
-   * request lands in the dark lounge by id (FALLBACK_ID), and after that in anything that still works.
+   * request lands in Moonrail by id (FALLBACK_ID), and after that in anything that still works.
    * Called again with the same id (the app re-sends it on every radio state change) it does nothing.
    */
   function showTheme(themeId, opts) {
-    wantId = typeof themeId === 'string' && themeId ? themeId : 'lounge_auto';
+    wantId = typeof themeId === 'string' && themeId ? themeId : 'day_night';
     const order = [resolve(wantId, env.dark, has), FALLBACK_ID, ...registry.keys()];
     for (let i = 0; i < order.length; i++) {
       const id = order[i];
