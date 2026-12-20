@@ -13,7 +13,7 @@ import com.kuntradio.app.data.NewEpisode
 import com.kuntradio.app.data.activeNew
 import com.kuntradio.app.data.showsGainingEntries
 import com.kuntradio.app.ui.screens.feed.episodeFromNew
-import com.kuntradio.app.episodes.NewEpisodeNotifier
+import kotlinx.coroutines.ensureActive
 import com.kuntradio.app.ui.screens.feed.newCoverIndices
 import java.time.LocalDate
 import com.kuntradio.app.episodes.shouldRunOpenCheck
@@ -225,8 +225,14 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         // A new process has no station on air: do not reopen an empty player saved before it died.
         if (radioState.value.activeStation == null) savedState[KEY_PLAYER] = false
         viewModelScope.launch {
+            var lastShow = radioState.value.activeStation?.showId
             var lastHandover = radioState.value.isHandover
             radioState.collect { st ->
+                // Follow station changes from the headset, never position ticks while browsing.
+                val show = st.activeStation?.showId
+                if (show != lastShow && show != null && _tuning.value == null &&
+                    browse.value.coverIndexOf(show) != null) savedState[KEY_FOCUSED] = show
+                lastShow = show
                 // The engine caught up with the tune-in preview: the player shows the engine's state again.
                 if (_tuning.value != null && !previewPending(_tuning.value, st)) clearTuning(_tuning.value)
                 // A handover gap owns the sound: the tuning static stops (the next dial report restarts it).
@@ -273,6 +279,9 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
     }
 
     fun logoutSpotify() {
+        refreshJob?.cancel()
+        episodeJobs.values.toList().forEach { it.cancel() }
+        episodeJobs.clear()
         tuneJob?.cancel()
         _sheet.value = null
         closePlayer()
@@ -294,11 +303,7 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         tapFlowPick = null
         tunedFromSheet = null
         pickRefetchedShows.clear()
-        // Its posted notifications would deep-link into an empty library: take them down (ids read
-        // from the store before it is cleared)
-        val postedIds = app.newEpisodeStore.state.value.episodes.map { it.episodeId }
-        NewEpisodeNotifier.cancelAll(app, postedIds)
-        viewModelScope.launch(Dispatchers.IO) { app.newEpisodeStore.clear() }
+
     }
 
     fun reconnectRemote() {
@@ -312,19 +317,29 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         }
     }
 
+    private var refreshJob: kotlinx.coroutines.Job? = null
+
     fun refreshProfileAndLibrary() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             _libraryState.value = _libraryState.value.copy(isLoading = true, error = null)
 
             app.webApi.getUserProfile().onSuccess { profile ->
+                ensureActive()
                 app.authManager.updateProfile(
                     displayName = profile.displayName ?: profile.id,
                     isPremium = profile.product.equals("premium", ignoreCase = true)
                 )
             }
 
+            ensureActive()
             val showsRes = app.webApi.getSavedShows()
+            ensureActive()
+            if (!authState.value.isLoggedIn) return@launch
+            showsRes.onSuccess { shows -> app.radioEngine.updateFollowedShows(shows.map { it.id }.toSet()) }
             val playlistsRes = app.webApi.getUserPlaylists()
+            ensureActive()
+            if (!authState.value.isLoggedIn) return@launch
 
             val err = showsRes.exceptionOrNull()?.message ?: playlistsRes.exceptionOrNull()?.message
             val loadedShows = showsRes.getOrDefault(_libraryState.value.shows)
@@ -417,11 +432,13 @@ class KuntRadioViewModel(application: Application, private val savedState: Saved
         return viewModelScope.launch {
             _libraryState.value = _libraryState.value.copy(loadingEpisodesForShowId = showId)
             app.webApi.getShowEpisodes(showId).onSuccess { eps ->
+                ensureActive()
                 _libraryState.value = _libraryState.value.copy(
                     loadingEpisodesForShowId = null,
                     episodesByShow = _libraryState.value.episodesByShow + (showId to eps)
                 )
             }.onFailure { err ->
+                ensureActive()
                 _libraryState.value = _libraryState.value.copy(
                     loadingEpisodesForShowId = null,
                     error = err.message

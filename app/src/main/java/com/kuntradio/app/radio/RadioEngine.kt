@@ -334,6 +334,13 @@ class RadioEngine(
         runAction { startStationNow(station) }
     }
 
+    @Volatile private var followedShowIds: Set<String>? = null
+
+    /** Publish successful library loads (including empty ones). Clear on logout. */
+    fun updateFollowedShows(ids: Set<String>?) {
+        followedShowIds = ids?.toSet()
+    }
+
     /**
      * Headphone / car Next (+1) or Previous (-1): tunes the neighbouring saved station on the dial
      * (wraps; see [neighbourStation]) exactly like a dial retune, resuming its saved episode and
@@ -365,13 +372,17 @@ class RadioEngine(
                 CrashReporter.log("stepStation: reading stations failed: ${t.message}")
                 emptyList()
             }
-            // No neighbour (one station, or the read failed): restart the current station at its
-            // place, so the item Spotify skipped to does not keep playing
-            val target = neighbourStation(stations, active.id, delta)
-                ?: stations.firstOrNull { it.id == active.id }
+            val current = stations.firstOrNull { it.id == active.id }
                 ?: if (st.isOnAir || st.mode == RadioMode.PAUSED) {
                     active.copy(lastPodcastPositionMs = savedPodcastPosMs)
                 } else active
+            val dial = followedDial(stations, current, followedShowIds) { it.showId }
+            // A lone eligible station may be different from the one currently playing.
+            val target = dial.singleOrNull() ?: neighbourStation(dial, active.id, delta)
+            if (target == null) {
+                finishBroadcast(active, "No followed stations available")
+                return@runAction
+            }
             CrashReporter.log("stepStation($delta): ${active.name} -> ${target.name}")
             startStationNow(target)
         }
@@ -1232,7 +1243,7 @@ class RadioEngine(
         }
     }
 
-    fun stopBroadcast() {
+    fun stopBroadcast(quiet: Boolean = false) {
         runAction(restartMonitor = false) {
             // Any handover was cancelled by runAction (its effects stopped, volume restored)
             stopPips()
@@ -1260,7 +1271,7 @@ class RadioEngine(
             }
             // Sign-off blip, at the user's volume. RadioFx is an app singleton and is never
             // released on stop, so nothing cuts the 350 ms clip short.
-            if (station != null && wasActive) fx.powerOff(fx.gate(audioFader.userVolume()))
+            if (!quiet && station != null && wasActive) fx.powerOff(fx.gate(audioFader.userVolume()))
             episodeFinished = false
             _state.value = RadioUiState(
                 // Hand-offs are counted for the engine's lifetime (the background's pulse never re-fires)

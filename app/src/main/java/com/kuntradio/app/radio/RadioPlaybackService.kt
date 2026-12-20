@@ -185,6 +185,20 @@ class RadioPlaybackService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        serviceScope.launch {
+            app.sleepTimer.deadline.collectLatest { end ->
+                if (end == null) return@collectLatest
+                while (true) {
+                    val remaining = end - android.os.SystemClock.elapsedRealtime()
+                    if (remaining <= 0) break
+                    kotlinx.coroutines.delay(minOf(remaining, 30_000L))
+                }
+                if (app.sleepTimer.consume(end, android.os.SystemClock.elapsedRealtime()) &&
+                    app.radioEngine.state.value.mode !in setOf(RadioMode.IDLE, RadioMode.ERROR)) {
+                    app.radioEngine.stopBroadcast(quiet = true)
+                }
+            }
+        }
         createNotificationChannel()
         startMediaSession()
     }
@@ -365,6 +379,7 @@ class RadioPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        app.sleepTimer.cancel()
         unregisterNoisyReceiver()
         releaseMediaSession()
         serviceScope.cancel()

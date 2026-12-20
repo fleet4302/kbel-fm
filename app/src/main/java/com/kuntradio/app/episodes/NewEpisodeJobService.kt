@@ -52,9 +52,8 @@ class NewEpisodeJobService : JobService() {
         running?.cancel()
         running = scope.launch {
             try {
-                val found = app.newEpisodeChecker.check()
-                if (found.isNotEmpty() && app.settingsStore.newEpisodeAlerts.value) {
-                    NewEpisodeNotifier.post(app, found)
+                app.newEpisodeChecker.check { found ->
+                    if (app.settingsStore.newEpisodeAlerts.value) NewEpisodeNotifier.post(app, found)
                 }
             } catch (c: CancellationException) {
                 throw c   // stopped by the system: onStopJob asked for a reschedule, no jobFinished

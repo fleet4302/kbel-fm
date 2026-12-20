@@ -101,7 +101,7 @@ class SpotifyAuthManager(
         _authState.value = _authState.value.copy(clientId = cleaned, error = null)
     }
 
-    fun startLogin(activityContext: Context) {
+    @Synchronized fun startLogin(activityContext: Context) {
         val clientId = getClientId()
         if (clientId.isBlank()) {
             _authState.value = _authState.value.copy(error = "Enter your Spotify Client ID first.")
@@ -191,10 +191,14 @@ class SpotifyAuthManager(
                     return@withContext Result.failure(IllegalStateException(msg))
                 }
                 val token = gson.fromJson(text, TokenResponse::class.java)
-                saveTokens(token)
-                // One-time PKCE material is spent; don't keep it around
-                prefs.edit().remove(KEY_CODE_VERIFIER).remove(KEY_OAUTH_STATE).apply()
-                _authState.value = _authState.value.copy(isLoggedIn = true, error = null)
+                synchronized(this@SpotifyAuthManager) {
+                    if (prefs.getString(KEY_CODE_VERIFIER, null) != verifier) {
+                        return@withContext Result.failure(IllegalStateException("Sign-in expired"))
+                    }
+                    saveTokens(token)
+                    prefs.edit().remove(KEY_CODE_VERIFIER).remove(KEY_OAUTH_STATE).apply()
+                    _authState.value = _authState.value.copy(isLoggedIn = true, error = null)
+                }
                 Result.success(Unit)
             }
         } catch (e: Exception) {
@@ -240,20 +244,26 @@ class SpotifyAuthManager(
                     // Only a revoked/expired refresh token means "signed out"; anything else
                     // (rate limit, server hiccup) is transient and must not log the user out.
                     if (response.code == 400 && text.contains("invalid_grant")) {
-                        logout()
+                        synchronized(this) {
+                            if (prefs.getString(KEY_REFRESH_TOKEN, null) == refreshToken) logout()
+                        }
                     }
                     return null
                 }
                 val token = gson.fromJson(text, TokenResponse::class.java)
-                saveTokens(token)
-                token.accessToken
+                synchronized(this) {
+                    if (prefs.getString(KEY_REFRESH_TOKEN, null) != refreshToken) return null
+                    saveTokens(token)
+                    token.accessToken
+                }
             }
         } catch (_: Exception) {
             null
         }
     }
 
-    fun updateProfile(displayName: String?, isPremium: Boolean) {
+    @Synchronized fun updateProfile(displayName: String?, isPremium: Boolean) {
+        if (!_authState.value.isLoggedIn) return
         prefs.edit()
             .putString(KEY_DISPLAY_NAME, displayName)
             .putBoolean(KEY_IS_PREMIUM, isPremium)
@@ -264,7 +274,9 @@ class SpotifyAuthManager(
         )
     }
 
-    fun logout() {
+    @Volatile var onLogout: (() -> Unit)? = null
+
+    @Synchronized fun logout() {
         prefs.edit()
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
@@ -272,8 +284,10 @@ class SpotifyAuthManager(
             .remove(KEY_CODE_VERIFIER)
             .remove(KEY_OAUTH_STATE)
             .remove(KEY_DISPLAY_NAME)
+            .remove(KEY_IS_PREMIUM)
             .apply()
         _authState.value = AuthState(clientId = getClientId(), isLoggedIn = false)
+        onLogout?.invoke()
     }
 
     private fun saveTokens(token: TokenResponse) {

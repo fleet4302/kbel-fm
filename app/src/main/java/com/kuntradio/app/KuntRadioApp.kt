@@ -31,6 +31,7 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 class KuntRadioApp : Application() {
+    val sleepTimer = com.kuntradio.app.radio.SleepTimer()
     lateinit var authManager: SpotifyAuthManager
         private set
     lateinit var webApi: SpotifyWebApi
@@ -106,6 +107,10 @@ class KuntRadioApp : Application() {
         newEpisodeChecker = NewEpisodeChecker(webApi, newEpisodeStore, authManager) {
             // An episode already played past 3:00 on a station is recorded heard (no badge, no notification)
             heardStationEpisodeIds(database.stationDao().allById())
+        }
+        authManager.onLogout = {
+            newEpisodeChecker.onLogout(this)
+            if (::radioEngine.isInitialized) radioEngine.updateFollowedShows(null)
         }
         radioEngine = RadioEngine(
             webApi = webApi,

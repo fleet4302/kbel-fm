@@ -1,6 +1,13 @@
 package com.kuntradio.app.ui.screens.player
 
 import android.os.SystemClock
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -144,7 +151,13 @@ internal fun neighbourStationIndex(stations: List<DialStation>, tunedIndex: Int,
 internal const val PendingTimeoutMs = 4_000L
 
 /** A station the dial has settled on and asked the parent to tune, not yet reflected in tunedIndex. */
-internal data class DialPending(val index: Int, val sinceMs: Long)
+internal data class DialPending(val index: Int, val sinceMs: Long, val mhz: Float? = null) {
+    fun resolve(stations: List<DialStation>): DialPending? {
+        if (mhz == null || stations.any { it.index == index && it.frequency == mhz }) return this
+        val target = stations.firstOrNull { it.frequency == mhz } ?: return null
+        return copy(index = target.index)
+    }
+}
 
 /** What a release does: [settleTo] is passed to onSettle (null: no call); [pending] is the new pending settle. */
 internal data class ReleaseOutcome(val settleTo: Int?, val pending: DialPending?)
@@ -176,18 +189,18 @@ internal fun pendingExpired(pending: DialPending?, nowMs: Long): Boolean =
 
 /** What onDragFrequency reports after a release: the pending station's frequency, else null. */
 internal fun reportAfterRelease(stations: List<DialStation>, pending: DialPending?): Float? =
-    pending?.let { p -> stations.firstOrNull { it.index == p.index }?.frequency }
+    pending?.resolve(stations)?.let { p -> stations.firstOrNull { it.index == p.index }?.frequency }
 
 /* ---------- Composable ---------- */
 
-private val DialHeight = 48.dp          // touch height (>= 48 dp)
-private val TickBaseInset = 4.dp        // ticks stand on a line 4 dp above the bottom
+private val DialHeight = 62.dp          // touch height (>= 48 dp)
+private val TickBaseInset = 9.dp
 private val LongTick = 18.dp
 private val ShortTick = 9.dp
-private val TickWidth = 2.dp
+private val TickWidth = 1.dp
 private val NewDotRadius = 2.5.dp       // NEW-episode dot above a station's tick
 private val NewDotGap = 4.dp
-private val NeedleHeight = 40.dp        // 34 dp scale + 6 dp above it (v2)
+private val NeedleHeight = 48.dp
 private val NeedleWidth = 3.dp
 private val GlowWidth = 9.dp
 private val ShortTickColor = Color.White.copy(alpha = 0.32f)
@@ -256,15 +269,18 @@ fun TunerDial(
 
     fun settle(landed: Int?) {
         val list = currentStations
-        val out = releaseOutcome(landed, pending.value, currentTuned, SystemClock.uptimeMillis())
-        pending.value = out.pending
+        val out = releaseOutcome(landed, pending.value?.resolve(list), currentTuned, SystemClock.uptimeMillis())
+        pending.value = out.pending?.copy(mhz = reportAfterRelease(list, out.pending))
         list.firstOrNull { it.index == landed }?.frequency?.let { glideTo(it) }
         dragReport(reportAfterRelease(list, out.pending))
         out.settleTo?.let { settleReport(it) }
     }
 
     // tunedIndex changed from outside: follow (cover tune-in, first show), catch up, or ignore a stale value.
-    LaunchedEffect(tunedIndex, tunedMhz) {
+    LaunchedEffect(tunedIndex, tunedMhz, stations) {
+        val prior = pending.value
+        pending.value = prior?.resolve(stations)
+        if (prior != null && pending.value == null && !motion.dragging) dragReport(null)
         when (externalTune(tunedIndex, pending.value)) {
             ExternalTune.FOLLOW ->
                 if (tunedMhz != null && !motion.dragging && motion.target != tunedMhz) glideTo(tunedMhz)
@@ -280,7 +296,7 @@ fun TunerDial(
     val pendingNow = pending.value
     LaunchedEffect(pendingNow) {
         if (pendingNow == null) return@LaunchedEffect
-        delay(PendingTimeoutMs)
+        delay((pendingNow.sinceMs + PendingTimeoutMs - SystemClock.uptimeMillis()).coerceAtLeast(0L))
         if (pending.value == pendingNow && pendingExpired(pendingNow, SystemClock.uptimeMillis())) {
             pending.value = null
             if (!motion.dragging) {
@@ -304,10 +320,34 @@ fun TunerDial(
     val a11yLabel = (reportAfterRelease(stations, pending.value) ?: tunedMhz)?.let { "${stepReadout(it)} FM" } ?: "No stations"
     val hasRange = range != null && range.start < range.endInclusive
 
+    val labelPaint = remember(density) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("monospace", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            textSize = with(density) { 11.dp.toPx() }
+            color = 0xD9FFFFFF.toInt()
+        }
+    }
+    val labels = remember { Array(121) { it.toString() } }
+    val glass = remember(accent) {
+        Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = .55f),
+            .16f to Color.Black.copy(alpha = .22f),
+            .88f to accent.copy(alpha = .07f),
+            1f to Color.Black.copy(alpha = .42f)
+        )
+    }
     Canvas(
         modifier
             .fillMaxWidth()
             .height(DialHeight)
+            .clipToBounds()
+            .pointerInput(pxPerMhz) {
+                detectTapGestures { tap ->
+                    val frequency = centre.floatValue + (tap.x - size.width / 2f) / pxPerMhz
+                    tapStation(currentStations, frequency, pxPerMhz, 20.dp.toPx())?.let { settle(it) }
+                }
+            }
             .draggable(
                 state = dragState,
                 orientation = Orientation.Horizontal,
@@ -325,7 +365,7 @@ fun TunerDial(
                         end < motion.dragStart -> -1
                         else -> 0
                     }
-                    settle(settleIndex(currentStations, end, pending.value?.index ?: currentTuned, direction))
+                    settle(settleIndex(currentStations, end, pending.value?.resolve(currentStations)?.index ?: currentTuned, direction))
                 }
             )
             .semantics {
@@ -334,16 +374,18 @@ fun TunerDial(
                 if (hasRange) {
                     customActions = listOf(
                         CustomAccessibilityAction("Next station") {
-                            neighbourStationIndex(currentStations, pending.value?.index ?: currentTuned, +1)?.let { settle(it); true } ?: false
+                            neighbourStationIndex(currentStations, pending.value?.resolve(currentStations)?.index ?: currentTuned, +1)?.let { settle(it); true } ?: false
                         },
                         CustomAccessibilityAction("Previous station") {
-                            neighbourStationIndex(currentStations, pending.value?.index ?: currentTuned, -1)?.let { settle(it); true } ?: false
+                            neighbourStationIndex(currentStations, pending.value?.resolve(currentStations)?.index ?: currentTuned, -1)?.let { settle(it); true } ?: false
                         }
                     )
                 }
             }
     ) {
         // Reads the centre here only, so dragging redraws without recomposing. No allocation per frame.
+        drawRect(glass)
+        drawLine(Color.White.copy(alpha = .15f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx())
         val c = centre.floatValue
         val midX = size.width / 2f
         val base = size.height - TickBaseInset.toPx()
@@ -356,12 +398,24 @@ fun TunerDial(
         for (k in first..last) {
             val x = midX + tickOffsetPx(tickFrequency(k), c, pxPerMhz)
             val long = isLongTick(k)
+            if (long && k / TicksPerMhz in labels.indices && kotlin.math.abs(x - midX) > 12.dp.toPx()) {
+                labelPaint.alpha = (217 * ((kotlin.math.abs(x - midX) / this.density - 12f) / 10f)
+                    .coerceIn(0f, 1f)).roundToInt()
+                drawContext.canvas.nativeCanvas.drawText(labels[k / TicksPerMhz], x, 18.dp.toPx(), labelPaint)
+            }
             drawLine(
                 color = if (long) LongTickColor else ShortTickColor,
                 start = Offset(x, base),
                 end = Offset(x, base - if (long) longH else shortH),
                 strokeWidth = tickW
             )
+        }
+        drawLine(LongTickColor.copy(alpha = .22f), Offset(0f, base), Offset(size.width, base), tickW)
+        for (i in stations.indices) {
+            val x = midX + tickOffsetPx(stations[i].frequency, c, pxPerMhz)
+            if (x !in 0f..size.width) continue
+            drawLine(accent, Offset(x, base - 6.dp.toPx()), Offset(x, base + 4.dp.toPx()),
+                2.dp.toPx(), StrokeCap.Round)
         }
         if (newDots.isNotEmpty()) {
             val r = NewDotRadius.toPx()
@@ -389,3 +443,8 @@ private class DialMotion {
     /** Needle frequency when the current drag began (its direction picks between tied stations). */
     var dragStart = 0f
 }
+
+internal fun tapStation(stations: List<DialStation>, frequency: Float, scale: Float, radius: Float): Int? =
+    nearestStation(stations, frequency)?.takeIf {
+        kotlin.math.abs(tickOffsetPx(it.frequency, frequency, scale)) <= radius
+    }?.index

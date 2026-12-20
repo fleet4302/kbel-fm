@@ -1,6 +1,10 @@
 package com.kuntradio.app.ui.screens.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -29,7 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PanTool
-import androidx.compose.material.icons.outlined.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -229,6 +233,7 @@ fun PlayerScreen(
             accent = accent,
             onClose = requestClose,
             onOpenSettings = live(onOpenSettings),
+            controlsEnabled = !closing,
             dotAlpha = { dotPulse.value },
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -443,7 +448,7 @@ fun PlayerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BottomTab(Icons.Outlined.Tv, "Episodes", live(onOpenEpisodes))
-                BottomTab(Icons.Outlined.QueueMusic, "Playlist", live(onOpenPlaylists))
+                BottomTab(Icons.AutoMirrored.Outlined.QueueMusic, "Playlist", live(onOpenPlaylists))
                 BottomTab(Icons.Outlined.Timer, "Pacing", live(onOpenPacing))
                 // Not red: signing off is not destructive (red is for ON AIR and destructive actions).
                 BottomTab(Icons.Outlined.PanTool, "Sign off", live(onSignOff))
@@ -473,6 +478,7 @@ private fun TopRow(
     accent: Color,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
+    controlsEnabled: Boolean,
     dotAlpha: () -> Float,
     modifier: Modifier = Modifier
 ) {
@@ -509,6 +515,7 @@ private fun TopRow(
             Text(label, style = TrackedCaption, color = Kf.Ink100, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
+        if (state.isOnAir || state.isPaused) SleepControl(accent, controlsEnabled)
         IconButton(onClick = onOpenSettings, modifier = Modifier.size(Kf.Space.Tap)) {
             Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Kf.Ink100)
         }
@@ -560,6 +567,7 @@ private fun Controls(
             modifier = Modifier.align(Alignment.CenterStart)
         )
 
+        val press = remember { MutableInteractionSource() }
         val showPause = state.isOnAir && !state.isPaused
         val description = when {
             state.isError -> "Retry"
@@ -570,9 +578,11 @@ private fun Controls(
             Modifier
                 .align(Alignment.Center)
                 .size(PlaySize)
+                .pressFeedback(press)
                 .clip(CircleShape)
                 .background(accent)
-                .clickable(role = Role.Button, onClick = onTogglePlayPause)
+                .clickable(interactionSource = press, indication = LocalIndication.current,
+                    role = Role.Button, onClick = onTogglePlayPause)
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center
         ) {
@@ -611,7 +621,9 @@ private fun SideButton(
         with(density) { measurer.measure(label, ButtonLabel, maxLines = 1).size.width.toDp().value }
     }
     val withIcon = showSideIcon(slot.value, labelDp)
+    val press = remember { MutableInteractionSource() }
     OutlinedButton(
+        interactionSource = press,
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
@@ -625,6 +637,7 @@ private fun SideButton(
         ),
         modifier = modifier
             .width(slot)
+            .pressFeedback(press)
             .heightIn(min = SideButtonHeight)
     ) {
         if (withIcon) {
@@ -646,4 +659,16 @@ private fun androidx.compose.foundation.layout.RowScope.BottomTab(icon: ImageVec
     ) {
         Icon(icon, contentDescription = label, tint = Kf.Ink64, modifier = Modifier.size(26.dp))
     }
+}
+
+@Composable
+private fun Modifier.pressFeedback(source: MutableInteractionSource): Modifier {
+    if (!rememberAnimationsEnabled()) return this
+    val pressed by source.collectIsPressedAsState()
+    val scale = animateFloatAsState(
+        targetValue = if (pressed) .97f else 1f,
+        animationSpec = tween(if (pressed) 65 else 150, easing = FastOutSlowInEasing),
+        label = "Transport press"
+    )
+    return graphicsLayer { scaleX = scale.value; scaleY = scale.value }
 }
