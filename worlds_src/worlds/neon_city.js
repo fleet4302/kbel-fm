@@ -99,7 +99,8 @@ function create(ctx) {
           float b = 1.0 + uEnergy * (0.17*sin(uTime*3.1 + ph*6.2832) + 0.07*sin(uTime*6.2 + ph*12.566));
           // handover: one wave of light rolling down the street
           float front = (1.0 - uPulse) * 1.35 - 0.12;
-          b += 0.75 * exp(-pow((zn - front) / 0.14, 2.0)) * smoothstep(0.0, 0.12, uPulse);
+          float offsetZ = (zn - front) / 0.14;
+          b += 0.75 * exp(-offsetZ * offsetZ) * smoothstep(0.0, 0.12, uPulse);
           // a tired tube that dips now and then
           float f = sin(uTime*1.3 + ph*40.0) * sin(uTime*0.37 + ph*7.0);
           b *= 1.0 - step(0.5, kind) * step(kind, 1.5) * 0.5 * smoothstep(0.5, 0.8, f);
@@ -125,6 +126,16 @@ function create(ctx) {
             vec3 t = texture2D(map, uv).rgb;
           #endif
           vec3 col = t * vCol;
+          #ifndef MIRROR
+            // Rainwater on the blade covers catches the neighbouring tubes.
+            float wet = uRain * smoothstep(6.0, 10.0, vWp.y) * (1.0 - smoothstep(18.0, 36.0, vD));
+            float lane = (vWp.x + vWp.z * 0.73) * 8.0;
+            float seed = fract(floor(lane) * 0.618 + vWp.z * 0.13);
+            float run = fract(vWp.y * 0.57 + uTime * (0.24 + seed * 0.23) + seed * 8.0);
+            float bead = 1.0 - smoothstep(0.035, 0.19, abs(fract(lane) - 0.5));
+            float trail = (1.0 - smoothstep(0.0, 0.32, run)) * smoothstep(0.0, 0.035, run);
+            col += wet * bead * trail * (0.55 * col + vec3(0.09, 0.17, 0.23));
+          #endif
           col = mix(col, uFogCol, fogK(vD) * 0.8);
           gl_FragColor = vec4(col, 1.0);
         }`,
@@ -925,15 +936,29 @@ function create(ctx) {
         float split = 0.012 * uGlitch + 0.05 * gk;
         float flow = vn(vec2(uv.x * 2.0 + uTime * 0.05, uv.y * 3.0 - uTime * 0.11)) * 0.6 + vn(uv * 6.0 + uTime * 0.07) * 0.4;
         vec3 a = mix(vec3(0.95, 0.10, 0.48), vec3(0.08, 0.72, 0.95), smoothstep(0.3, 0.7, flow + 0.25 * sin(uTime * 0.07)));
-        vec3 col = a * (0.3 + 0.45 * flow);
+        // A dark enamel disc behind the glyph, with an orbiting pair of neon arcs.
+        // Correct the panel aspect so the halo stays circular on the tower.
+        vec2 p = (uv - vec2(0.5, 0.707)) * vec2(1.0, 21.0 / 12.5);
+        float r = length(p);
+        float angle = uTime * 0.56;
+        float sweep = dot(p, vec2(cos(angle), sin(angle))) / max(r, 0.001);
+        vec3 ice = vec3(0.025, 0.97, 1.45);
+        vec3 rose = vec3(1.65, 0.04, 0.32);
+        vec3 tube = mix(rose, ice, smoothstep(-0.3, 0.3, sweep));
+        float edge = abs(r - 0.419);
+        float arc = smoothstep(0.08, 0.24, abs(sweep));
+        vec3 col = a * (0.08 + 0.42 * flow) * mix(0.24, 1.0, smoothstep(0.34, 0.46, r));
+        col += tube * (0.4 * exp(-edge * 19.0) + 2.0 * arc * (1.0 - smoothstep(0.009, 0.023, edge)));
+        col += tube * (0.22 + uEnergy * 0.25) * smoothstep(0.85, 1.0, abs(sweep)) * exp(-abs(r - 0.466) * 65.0);
         // music: an equaliser along the foot; talk: one slow line
         float bars = 9.0, bi = floor(uv.x * bars), bx = fract(uv.x * bars);
         float hgt = 0.03 + 0.2 * (0.5 + 0.5 * sin(uTime * (1.6 + h21(vec2(bi, 1.0)) * 2.0) + bi * 1.7)) * (0.4 + 0.6 * vn(vec2(bi * 3.1, uTime * 0.7)));
         float eq = step(uv.y, 0.05 + hgt) * step(0.16, bx) * step(bx, 0.84) * step(0.05, uv.y);
-        float wave = smoothstep(0.012, 0.0, abs(uv.y - 0.13 - 0.03 * sin(uv.x * 9.0 + uTime * 0.9)));
+        float wave = 1.0 - smoothstep(0.0, 0.012, abs(uv.y - 0.13 - 0.03 * sin(uv.x * 9.0 + uTime * 0.9)));
         col += mix(vec3(wave) * 0.7, eq * vec3(1.0, 0.92, 0.75), uEnergy);
         vec2 muv = vec2(uv.x, uv.y);
-        col += vec3(texture2D(mask, muv + vec2(split, 0.0)).r, texture2D(mask, muv).r, texture2D(mask, muv - vec2(split, 0.0)).r) * 1.05;
+        vec3 ink = vec3(texture2D(mask, muv + vec2(split, 0.0)).r, texture2D(mask, muv).r, texture2D(mask, muv - vec2(split, 0.0)).r);
+        col += ink * mix(vec3(1.55), vec3(1.9, 1.28, 0.72), smoothstep(0.48, 0.64, uv.y));
         col = mix(col, pal(band * 0.13 + gt * 0.1) * 0.8, gk * step(0.75, h21(vec2(band + 9.0, gt))));
         #ifndef MIRROR
           vec2 px = fract(vUv * vec2(64.0, 108.0));

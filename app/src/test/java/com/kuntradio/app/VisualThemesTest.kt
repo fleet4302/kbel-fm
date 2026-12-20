@@ -19,23 +19,23 @@ import org.junit.Test
 class VisualThemesTest {
 
     private val expectedIds = listOf(
-        "forest", "coast", "aurora", "christmas", "neon_city", "reef", "orbit", "night_drive"
+        "lounge_auto", "lounge_dark", "lounge_light", "forest", "coast", "aurora", "christmas", "neon_city", "reef", "orbit", "night_drive"
     )
-    private val shelvedIds = listOf("lounge_auto", "lounge_dark", "lounge_light")
+    private val loungeIds = listOf("lounge_auto", "lounge_dark", "lounge_light")
 
     // ---- theme list ----
 
-    @Test fun themeIdsAreTheEightInOrder() = assertEquals(expectedIds, VisualThemes.all.map { it.id })
+    @Test fun themeIdsAreTheElevenInOrder() = assertEquals(expectedIds, VisualThemes.all.map { it.id })
 
     @Test fun displayNames() = assertEquals(
         listOf(
-            "Forest", "Coast", "Aurora", "Christmas", "Neon city", "Reef", "Orbit", "Night drive"
+            "Lounge Auto", "Lounge Dark", "Lounge Light", "Forest", "Coast", "Aurora", "Christmas", "Neon city", "Reef", "Orbit", "Night drive"
         ),
         VisualThemes.all.map { it.displayName }
     )
 
     @Test fun removedThemesAreGone() {
-        for (gone in listOf("heaven", "hell", "desert", "rooftop", "lounge") + shelvedIds) {
+        for (gone in listOf("heaven", "hell", "desert", "rooftop", "lounge")) {
             assertFalse(gone, VisualThemes.isKnown(gone))
         }
     }
@@ -48,8 +48,13 @@ class VisualThemesTest {
 
     // ---- migration (pure) ----
 
-    @Test fun loungesAreShelvedToTheDefault() {
-        for (id in listOf("lounge") + shelvedIds) assertEquals(id, "night_drive", migratedThemeId(id))
+    @Test fun loungesSurviveBothMigrationStates() {
+        for (id in loungeIds) for (done in listOf(false, true)) {
+            val plan = themeMigration(id, done)
+            assertEquals(id, plan.theme)
+            assertNull(plan.write)
+        }
+        for (id in listOf("lounge")) assertEquals(id, "night_drive", migratedThemeId(id))
     }
 
     @Test fun removedThemesMoveToTheDefault() {
@@ -76,10 +81,10 @@ class VisualThemesTest {
 
     // ---- migration plan (flagged, run once) ----
 
-    @Test fun planRewritesAShelvedLounge() {
+    @Test fun planKeepsChosenDarkLounge() {
         val plan = themeMigration(saved = "lounge_dark", alreadyDone = false)
-        assertEquals("night_drive", plan.theme)
-        assertEquals("night_drive", plan.write)
+        assertEquals("lounge_dark", plan.theme)
+        assertNull(plan.write)
         assertTrue(plan.markDone)
     }
 

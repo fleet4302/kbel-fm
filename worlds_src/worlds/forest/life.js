@@ -91,7 +91,11 @@ export function buildLife(S, flora, camp) {
           float ground = smoothstep(-.3, 2.2, vWp.y + vWp.z*.018);
           float top = 1. - smoothstep(.8, 1., vQ.y);
           a *= ph*ground*top*smoothstep(1.5, 6., d)*(.25 + .75*fogK(vWp));
-          gl_FragColor = vec4(uKeyCol*a*uBeam, 1.);
+          // Keep a soft skirt around the brighter threads where light enters the clearing.
+          float canopy = smoothstep(1.8, 5., vWp.y)*(1. - smoothstep(9., 17., vWp.y));
+          float threads = smoothstep(.35, .78, st);
+          vec3 scatter = mix(vec3(1.,.91,.67), vec3(.48,.91,1.25), step(uKeyCol.r, uKeyCol.b));
+          gl_FragColor = vec4(uKeyCol*a*uBeam*mix(vec3(.58), scatter*(.55 + .48*threads), canopy), 1.);
         }`,
     });
     out.beams = add(new THREE.Mesh(g, mat));
@@ -159,6 +163,18 @@ export function buildLife(S, flora, camp) {
       const z = 8.5 - Math.pow(r(), 1.1) * 30,
         x = -7 + r() * 15;
       pos.set([x, H(x, z) + 0.35 + Math.pow(r(), 1.6) * 3.6, z], i * 3);
+      // Interleave a rising drift through the gap above camp, including at idle on low.
+      // Keep the original RNG sequence for the stream population.
+      if (i % 3 === 0) {
+        const q = (i * 0.618034) % 1;
+        const depth = 10 + (8.5 - z) * 0.21;
+        const spread = (x - 0.5) / 7.5;
+        pos.set([
+          0.35 + depth * (0.16 * Math.sin(q * 6.28 - 1.4) + 0.042 * spread),
+          1.5 + depth * (0.15 + 0.3 * q + 0.05 * spread),
+          9.4 - depth,
+        ], i * 3);
+      }
       sd.set([r() * 6.28, r() * 6.28, 0.6 + r() * 0.8, i / n], i * 4);
     }
     const g = new THREE.BufferGeometry();
@@ -169,7 +185,7 @@ export function buildLife(S, flora, camp) {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       uniforms: { uTime: U.uTime, uPx: U.uPx, uNight: U.uFly, uEnergy: U.uEnergy, uPulse: U.uPulse, uFogDen: U.uFogDen },
-      vertexShader: `attribute vec4 aSeed; uniform float uTime, uPx, uNight, uEnergy, uPulse, uFogDen; varying float vA; ${FOG}
+      vertexShader: `attribute vec4 aSeed; uniform float uTime, uPx, uNight, uEnergy, uPulse, uFogDen; varying float vA, vHigh; ${FOG}
         void main(){
           vec3 p = position; float t = uTime*aSeed.z;
           float amp = .8 + .5*uEnergy;
@@ -180,11 +196,15 @@ export function buildLife(S, flora, camp) {
           gl_Position = projectionMatrix*mv;
           float bl = pow(max(0., sin(t*.9 + aSeed.x*5.)), 5.) + .35*pow(max(0., sin(t*.9 + aSeed.x*5. - .9)), 3.);
           float on = smoothstep(aSeed.w - .08, aSeed.w + .08, .4 + .68*uEnergy);
-          vA = max(bl, uPulse*uPulse)*on*uNight*fogK(p)*smoothstep(.8, 2.5, -mv.z);
-          gl_PointSize = max(2., .16*uPx/-mv.z)*(.5 + .5*vA);
+          vHigh = smoothstep(3., 5., position.y);
+          vA = max(mix(bl, .18 + .82*bl, vHigh), uPulse*uPulse)*on*uNight*fogK(p)*smoothstep(.8, 2.5, -mv.z);
+          gl_PointSize = max(2., (.16 + .13*vHigh)*uPx/max(.8,-mv.z))*(.5 + .5*vA);
         }`,
-      fragmentShader: `varying float vA; void main(){ float d = length(gl_PointCoord - .5); float core = smoothstep(.16, .03, d), halo = smoothstep(.5, .0, d);
-          gl_FragColor = vec4(vec3(.55,1.,.16)*(core*4.5 + halo*halo*.9)*vA, 1.); }`,
+      fragmentShader: `varying float vA, vHigh; void main(){
+          float d = length(gl_PointCoord - .5);
+          float core = 1. - smoothstep(.025, .14, d), halo = 1. - smoothstep(.0, .5, d);
+          vec3 tint = mix(vec3(.55,1.,.16), vec3(1.,.64,.10), vHigh);
+          gl_FragColor = vec4((vec3(1.,1.,.53)*core*4.5 + tint*halo*halo*1.15)*vA, 1.); }`,
     });
     add(new THREE.Points(g, mat));
   }

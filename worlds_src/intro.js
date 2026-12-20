@@ -12,7 +12,7 @@ const LETTER_PEAK = 2.4;
 const UNLIT_OPACITY = 0.15; // unlit letters: a faint ghost on the glass
 const DEPTH = 3.0; // radio distance in front of the camera (world units)
 const FOV = 54;
-const HERO_FIT = 0.7; // max share of the shorter view dimension
+const HERO_FIT = 0.78; // max share of the shorter view dimension
 const FIT_MARGIN = 1.08; // headroom for the hero yaw/pitch and perspective
 const HERO_YAW = 0.22,
   HERO_PITCH = 0.1,
@@ -98,6 +98,37 @@ export function create(renderer) {
   group.name = 'KuntBoomboxIntro';
   group.visible = false;
   scene.add(group);
+
+  // An engraved tuning scale behind the cabinet. The sweep catches each mark
+  // as the display lights, then collapses into the landing animation.
+  const scaleArt = makeCanvas(1024, 1024);
+  const dial = scaleArt.getContext('2d');
+  dial.translate(512, 512);
+  dial.strokeStyle = '#ffd499';
+  for (const radius of [399, 465]) {
+    dial.beginPath();
+    dial.lineWidth = 1.8;
+    dial.arc(0, 0, radius, 0, Math.PI * 2);
+    dial.stroke();
+  }
+  for (let i = 0; i < 144; i++) {
+    dial.beginPath();
+    dial.lineWidth = i % 6 === 0 ? 5 : 2;
+    dial.moveTo(0, -452);
+    dial.lineTo(0, i % 6 === 0 ? -412 : -438);
+    dial.stroke();
+    dial.rotate(Math.PI / 72);
+  }
+  const scaleTexture = new THREE.CanvasTexture(scaleArt);
+  scaleTexture.colorSpace = THREE.SRGBColorSpace;
+  const scaleFace = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: scaleTexture, transparent: true, depthWrite: false }));
+  const sweep = new THREE.Mesh(new THREE.RingGeometry(.398, .448, 96, 1, 0, .047),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.25, .24), transparent: true, depthWrite: false }));
+  scaleFace.visible = sweep.visible = false;
+  scaleFace.renderOrder = -3;
+  sweep.renderOrder = -2;
+  scene.add(scaleFace, sweep);
 
   const landing = { x: 31, y: 60, size: 26 };
   const letterMats = [],
@@ -252,6 +283,12 @@ export function create(renderer) {
     if (disposed) return;
     disposed = true;
     group.visible = false;
+    scaleTexture.dispose();
+    for (const part of [scaleFace, sweep]) {
+      scene.remove(part);
+      part.geometry.dispose();
+      part.material.dispose();
+    }
     disposeTree(group);
     group.clear();
     if (envTarget) envTarget.dispose();
@@ -308,6 +345,17 @@ export function create(renderer) {
     group.visible = true;
 
     const eg = 1 / Math.max(0.05, exposure);
+    const strength = e * (1 - x);
+    const faceSize = 2.1 * Math.min(halfW, halfH) * (1 - .5 * x) * (1 + .025 * tl.pulse);
+    for (const part of [scaleFace, sweep]) {
+      part.position.set(0, HERO_LIFT * halfH * 1.33, -DEPTH * 1.33);
+      part.scale.setScalar(faceSize * 1.33);
+      part.visible = strength > .01;
+    }
+    scaleFace.material.opacity = (.44 + .35 * tl.pulse) * strength;
+    sweep.material.opacity = strength;
+    sweep.rotation.z = Math.PI * (1.22 - 1.47 * Math.min(1, introTime / 2.2));
+    sweep.material.color.setRGB(3 * eg, 1.25 * eg, .24 * eg);
     for (let i = 0; i < letterMats.length; i++) {
       if (letterMats[i]) {
         letterMats[i].emissiveIntensity = tl.lit[i] * LETTER_PEAK * eg;

@@ -152,8 +152,12 @@ export function buildWater(S) {
           fragmentShader: `uniform vec3 uRayCol; varying vec2 vUv; varying float vI;
             void main(){
               float a = 1. - smoothstep(0., 1., abs(vUv.x)); a *= a;
-              a *= smoothstep(0., .3, vUv.y)*(1. - smoothstep(.4, 1., vUv.y));
-              gl_FragColor = vec4(uRayCol*a*vI, 1.);
+              // Split the broad shaft into uneven filaments, widening with the existing ray cone.
+              float core = 1. - smoothstep(.0, .16, abs(vUv.x + .14));
+              float thread = 1. - smoothstep(.0, .07, abs(vUv.x - .24));
+              a *= smoothstep(0., .19, vUv.y)*(1. - smoothstep(.4, 1., vUv.y));
+              vec3 tint = mix(vec3(1.), vec3(.42, .93, 1.12), smoothstep(.08, .8, vUv.y));
+              gl_FragColor = vec4(uRayCol*tint*a*vI*(.81 + .94*core + .65*thread), 1.);
             }`,
         }),
       ),

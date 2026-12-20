@@ -8,7 +8,26 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,10 +89,10 @@ import com.kuntradio.app.R
 import com.kuntradio.app.ui.design.Kf
 import kotlin.math.roundToInt
 
-/** The dark fade behind the caption and dots (rgba 6,8,12); also the panels' colour. */
+/** The dark fade behind the caption and scale (rgba 6,8,12); also the panels' colour. */
 internal val CaptionFadeColor = Color(0xFF06080C)
 
-/** Fade strength reached at the caption's top edge and held behind every text line and the dots. */
+/** Fade strength reached at the caption's top edge and held behind every text line and the scale. */
 internal const val CaptionFadeMinAlpha = 0.85f
 
 /**
@@ -91,14 +110,14 @@ internal val CaptionFadeStart = 0.dp
 internal val CaptionFadeRampEnd = 40.dp
 
 /**
- * Below the page dots the fade ramps back to 0 over this distance (v3.5.1 F3): the dark band sits
+ * Below the station scale the fade ramps back to 0 over this distance (v3.5.1 F3): the dark band sits
  * only behind the text group, and the theme shows in the empty space under it.
  */
 internal val CaptionFadeTail = 64.dp
 
 /**
  * The fade's alpha [y] dp below the cover's bottom edge, with the caption group (name, frequency
- * line, dots) ending [groupBottom] dp below that edge: 0 at the edge, rising linearly to
+ * line, scale) ending [groupBottom] dp below that edge: 0 at the edge, rising linearly to
  * [CaptionFadeMinAlpha] at [CaptionFadeRampEnd] (the caption top), held there to [groupBottom],
  * then falling linearly to 0 over [CaptionFadeTail]. Nothing below that. The brush uses the same stops.
  */
@@ -120,7 +139,7 @@ internal fun captionFadeAlpha(y: Float, groupBottom: Float): Float {
 internal fun worstCaseFade(): Color = CaptionFadeColor.copy(alpha = CaptionFadeMinAlpha).compositeOver(Color.White)
 
 private val TopScrimHeight = 150.dp
-private const val TopScrimAlpha = 0.6f
+private const val TopScrimAlpha = 0.8f
 private val TopBarHeight = 48.dp
 private val TopBarTopPadding = 8.dp
 private val MarkSlot = 28.dp
@@ -129,7 +148,7 @@ private val MarkGlyph = 24.dp
 
 /** Gap between the reflection's start and the caption (4 + 36 = [CaptionTopBelowCover]). */
 private val CaptionGap = CaptionTopBelowCover - ReflectionGap
-private val DotsGap = 12.dp
+private val WarmInk = Color(0xFFFFF6E7)
 private val ButtonHeight = 48.dp
 private val ButtonMinWidth = 112.dp
 
@@ -137,9 +156,6 @@ private val ButtonMinWidth = 112.dp
 private const val OpticalCentre = 0.46f
 
 private val BarMargin = 12.dp
-private const val MaxDots = 9
-private val DotSize = 6.dp
-private val ActiveDotWidth = 18.dp
 private val PanelShape = RoundedCornerShape(20.dp)
 private val BellDotSize = 16.dp
 private val BellCountInk = Color(0xFF0D0F13)
@@ -252,8 +268,10 @@ private fun TopBar(
             )
         }
         Spacer(Modifier.width(Kf.Space.x3))
-        Text("KBEL FM", style = Kf.Type.Title21, color = Kf.Ink100, modifier = Modifier.semantics { heading() })
-        Spacer(Modifier.weight(1f))
+        Text(
+            "KBEL FM", style = Kf.Type.Title21.copy(letterSpacing = 0.04.em),
+            color = WarmInk, maxLines = 1, modifier = Modifier.weight(1f).semantics { heading() }
+        )
         if (showBell) {
             IconButton(
                 onClick = onOpenFeed,
@@ -294,7 +312,7 @@ private fun TopBar(
 /**
  * Cover Flow plus the caption group, placed as one group whose centre sits at [OpticalCentre]
  * of the space between the top bar and the bottom (kept clear of the on-air bar), with the
- * caption fade running from the cover's bottom edge to [CaptionFadeTail] below the page dots.
+ * caption fade running from the cover's bottom edge to [CaptionFadeTail] below the station scale.
  */
 @Composable
 private fun Browser(
@@ -305,6 +323,17 @@ private fun Browser(
     onCentreCoverBounds: (Rect) -> Unit,
     onStationOptions: (Int) -> Unit
 ) {
+    var searching by remember { mutableStateOf(false) }
+    if (searching) {
+        StationDirectory(
+            state, accent,
+            onDismiss = { searching = false },
+            onSelect = { index ->
+                searching = false
+                onCentredIndexChange(index)
+            }
+        )
+    }
     val density = LocalDensity.current
     val statusTop = WindowInsets.statusBars.getTop(density)
     val navBottom = WindowInsets.navigationBars.getBottom(density)
@@ -312,18 +341,21 @@ private fun Browser(
     val pullFeed = rememberScrollableState { 0f }
     Layout(
         content = {
-            CoverFlow(
-                items = state.items,
-                centredIndex = state.centredIndex,
-                onCentredIndexChange = onCentredIndexChange,
-                onTapCentre = onTuneIn,
-                centreCoverBounds = onCentreCoverBounds,
-                onLongPressCentre = onStationOptions,
-                accent = accent
-            )
+            // End an in-flight fling before a directory selection can change the index.
+            key(searching) {
+                CoverFlow(
+                    items = state.items,
+                    centredIndex = state.centredIndex,
+                    onCentredIndexChange = onCentredIndexChange,
+                    onTapCentre = onTuneIn,
+                    centreCoverBounds = onCentreCoverBounds,
+                    onLongPressCentre = onStationOptions,
+                    accent = accent
+                )
+            }
             Box(
                 Modifier.drawWithCache {
-                    // The box spans cover edge -> dots bottom + tail (see the layout below), so the
+                    // The box spans cover edge -> scale bottom + tail (see the layout below), so the
                     // hold ends CaptionFadeTail above its bottom. Same stops as captionFadeAlpha.
                     val h = size.height
                     val rampStart = (CaptionFadeStart.toPx() / h).coerceIn(0f, 0.97f)
@@ -338,7 +370,7 @@ private fun Browser(
                     onDrawBehind { drawRect(brush) }
                 }
             )
-            CaptionGroup(state, accent, onChoosePlaylist = { onTuneIn(state.centredIndex) })
+            CaptionGroup(state, accent, { onTuneIn(state.centredIndex) }, { searching = true })
         },
         modifier = Modifier
             .fillMaxSize()
@@ -346,17 +378,34 @@ private fun Browser(
     ) { measurables, constraints ->
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        val flow = measurables[0].measure(Constraints.fixedWidth(w))
-        val caption = measurables[2].measure(Constraints(maxWidth = w))
         val gap = (ReflectionGap + CaptionGap).roundToPx()
-        val groupH = flow.height + gap + caption.height
         val areaTop = statusTop + (TopBarTopPadding + TopBarHeight).roundToPx()
         val areaBottom = h - navBottom
-        val barRoom = (OnAirBarHeight + BarMargin * 2).roundToPx()
+        val barRoom = if (state.onAir == null) 0 else (OnAirBarHeight + BarMargin * 2).roundToPx()
+        val usable = (areaBottom - areaTop - barRoom).coerceAtLeast(1)
+        val split = w >= 550.dp.roundToPx() && usable < 440.dp.roundToPx()
+        val flowWidth = if (split) w / 2 else w
+        val caption = measurables[2].measure(Constraints(maxWidth = if (split) w - flowWidth else w))
+        val available = if (split) usable else usable - gap - caption.height
+        val flow = measurables[0].measure(
+            Constraints(minWidth = flowWidth, maxWidth = flowWidth, maxHeight = available.coerceAtLeast(1))
+        )
+        if (split) {
+            val captionTop = areaTop + ((usable - caption.height) / 2).coerceAtLeast(0)
+            val fade = measurables[1].measure(
+                Constraints.fixed(w - flowWidth, gap + caption.height + CaptionFadeTail.roundToPx())
+            )
+            return@Layout layout(w, h) {
+                flow.place(0, areaTop + (usable - flow.height) / 2)
+                fade.place(flowWidth, captionTop - gap)
+                caption.place(flowWidth + (w - flowWidth - caption.width) / 2, captionTop)
+            }
+        }
+        val groupH = flow.height + gap + caption.height
         val ideal = areaTop + ((areaBottom - areaTop) * OpticalCentre).roundToInt() - groupH / 2
         val y = ideal.coerceAtMost(areaBottom - barRoom - groupH).coerceAtLeast(areaTop)
         val fadeTop = y + flow.height
-        // Only behind the text group: cover edge -> dots bottom (gap + caption), then the tail.
+        // Only behind the text group: cover edge -> scale bottom (gap + caption), then the tail.
         val fadeH = gap + caption.height + CaptionFadeTail.roundToPx()
         val fade = measurables[1].measure(Constraints.fixed(w, fadeH.coerceAtLeast(1)))
         layout(w, h) {
@@ -368,61 +417,160 @@ private fun Browser(
 }
 
 @Composable
-private fun CaptionGroup(state: HomeUiState, accent: Color, onChoosePlaylist: () -> Unit) {
+private fun CaptionGroup(
+    state: HomeUiState,
+    accent: Color,
+    onTune: () -> Unit,
+    onSearch: () -> Unit
+) {
     Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Kf.Space.Margin),
+        Modifier.widthIn(max = 500.dp).fillMaxWidth().padding(horizontal = Kf.Space.Margin),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // "Tap to tune in": the name + line (about 50 dp tall together) start the tap flow for this
-        // show (episode, then playlist, then tune). No visual change; the tap target is the two lines.
         Column(
-            if (state.needsPlaylist) Modifier.clickable(onClickLabel = "Tune in", onClick = onChoosePlaylist) else Modifier,
+            Modifier.heightIn(min = with(LocalDensity.current) { 90.sp.toDp() })
+                .clickable(onClickLabel = "Tune in", onClick = onTune),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 state.caption,
-                style = Kf.Type.Title24,
-                color = Kf.Ink100,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                style = Kf.Type.Title24.copy(fontSize = 27.sp, lineHeight = 33.sp),
+                color = WarmInk, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(Kf.Space.x1))
+            Spacer(Modifier.height(6.dp))
             Text(
                 state.frequencyLine,
                 style = Kf.Type.Label13.copy(letterSpacing = 0.08.em),
-                color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
         }
-        Spacer(Modifier.height(DotsGap))
-        PageDots(state.items.size, state.centredIndex, accent)
+        Spacer(Modifier.height(18.dp))
+        StationScale(state.centredIndex, state.items.size, accent, onSearch)
     }
 }
 
-/** Up to [MaxDots] dots; with more stations the window slides to keep the current one in view. */
+/** The illuminated needle follows library position, including shows without a frequency. */
 @Composable
-private fun PageDots(count: Int, current: Int, accent: Color) {
-    val shown = minOf(count, MaxDots)
-    val first = (current - shown / 2).coerceIn(0, count - shown)
+private fun StationScale(index: Int, count: Int, accent: Color, onSearch: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier.clearAndSetSemantics {},
-        horizontalArrangement = Arrangement.spacedBy(Kf.Space.x2),
+        Modifier.fillMaxWidth().height(54.dp).clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xEC24272B), Color(0xF0111316))))
+            .border(1.dp, Color.White.copy(alpha = .15f), shape)
+            .clickable(onClickLabel = "Search stations", onClick = onSearch)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        for (i in first until first + shown) {
-            val on = i == current
-            Box(
-                Modifier
-                    .size(width = if (on) ActiveDotWidth else DotSize, height = DotSize)
-                    .clip(CircleShape)
-                    .background(if (on) accent else Kf.Ink40)
-            )
+        Text("CH", color = Kf.Ink64, style = Kf.Type.Caption12)
+        Spacer(Modifier.width(6.dp))
+        Text((index + 1).toString().padStart(2, '0'), color = accent, style = Kf.Type.Title21)
+        Text(" / $count", color = Kf.Ink64, style = Kf.Type.Caption12)
+        Canvas(Modifier.weight(1f).padding(horizontal = 16.dp).height(24.dp)) {
+            val steps = ((size.width / 24.dp.toPx()).toInt().coerceAtLeast(1)) * 5
+            for (tick in 0..steps) {
+                val x = size.width * tick / steps
+                val length = if (tick % 5 == 0) 14.dp.toPx() else 6.dp.toPx()
+                drawLine(Kf.Ink40, Offset(x, center.y - length / 2), Offset(x, center.y + length / 2), 1.dp.toPx())
+            }
+            val x = if (count > 1) size.width * index / (count - 1) else center.x
+            val top = Offset(x, 0f)
+            val bottom = Offset(x, size.height)
+            drawLine(accent.copy(alpha = .16f), top, bottom, 8.dp.toPx())
+            drawLine(accent, top, bottom, 2.dp.toPx())
         }
+        Icon(Icons.Rounded.Search, contentDescription = "Search stations", tint = WarmInk)
+    }
+}
+
+/** Keep original indices so filtering never renumbers or retunes a station. */
+@Composable
+private fun StationDirectory(
+    state: HomeUiState,
+    accent: Color,
+    onDismiss: () -> Unit,
+    onSelect: (Int) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val term = query.trim()
+    val matches = remember(state.items, term) {
+        val channel = term.toIntOrNull()
+        state.items.indices.filter { i ->
+            state.items[i].title.contains(term, ignoreCase = true) || channel == i + 1
+        }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        val focus = remember { FocusRequester() }
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 480.dp)
+                .clip(PanelShape).background(Color(0xFF15171B))
+                .border(1.dp, Color.White.copy(alpha = .16f), PanelShape)
+                .padding(vertical = 8.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Search, null, tint = accent)
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = Kf.Type.Body15.copy(color = WarmInk),
+                    cursorBrush = SolidColor(accent),
+                    modifier = Modifier.weight(1f).focusRequester(focus)
+                        .semantics { contentDescription = "Station name or channel number" }
+                        .padding(horizontal = 10.dp, vertical = 14.dp),
+                    decorationBox = { input ->
+                        Box {
+                            if (query.isEmpty()) {
+                                Text("Name or channel", style = Kf.Type.Body15, color = Kf.Ink64, maxLines = 1)
+                            }
+                            input()
+                        }
+                    }
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, "Close search", tint = WarmInk)
+                }
+            }
+            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = .12f)))
+            if (matches.isEmpty()) {
+                Text("No matching stations", Modifier.padding(20.dp), style = Kf.Type.Body15, color = Kf.Ink64)
+            }
+            key(term) {
+                LazyColumn(Modifier.weight(1f, fill = false)) {
+                    items(matches, key = { state.items[it].id }) { index ->
+                        val item = state.items[index]
+                        val active = state.centredIndex == index
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(if (active) accent.copy(alpha = .10f) else Color.Transparent)
+                                .semantics { selected = active }
+                                .clickable(onClickLabel = "Centre station") { onSelect(index) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                (index + 1).toString().padStart(2, '0'),
+                                color = if (active) accent else Kf.Ink64, style = Kf.Type.Caption12,
+                                modifier = Modifier.widthIn(min = 32.dp)
+                            )
+                            CoverArt(item.imageUrl, Modifier.size(40.dp).clip(RoundedCornerShape(5.dp)))
+                            Text(
+                                item.title, Modifier.weight(1f).padding(horizontal = 10.dp),
+                                style = Kf.Type.Body15, color = WarmInk,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis
+                            )
+                            if (item.isNew) Text("NEW", style = Kf.Type.Caption12, color = accent)
+                        }
+                    }
+                }
+            }
+        }
+        LaunchedEffect(focus) { focus.requestFocus() }
     }
 }
 

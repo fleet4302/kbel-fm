@@ -1,5 +1,6 @@
 package com.kuntradio.app.ui.screens.sheets
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,32 +14,45 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kuntradio.app.ui.design.Kf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** Sheet surface: v2's opaque settings surface #0D0F13. */
-internal val SheetColor = Color(0xFF0D0F13)
+/** Opaque chassis shared with Settings and the feed. */
+internal val SheetColor = Color(0xFF111214)
 internal val RowDivider = Color.White.copy(alpha = 0.08f)
 internal val RowMinHeight = 56.dp
-internal val ArtPlaceholder = Color(0xFF15171C)
+internal val ArtPlaceholder = Color(0xFF202124)
 private val CheckSize = 24.dp
 
 /** Index of the item whose key is [currentKey], or 0, so a sheet opens scrolled to the current row. */
@@ -79,6 +93,7 @@ internal fun hideThen(scope: CoroutineScope, sheetState: SheetState, onDismiss: 
 @Composable
 internal fun KfSheet(
     title: String,
+    accent: Color,
     sheetState: SheetState,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
@@ -87,8 +102,16 @@ internal fun KfSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = SheetColor,
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         contentColor = Kf.Ink100,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Kf.Ink40) }
+        dragHandle = {
+            Box(
+                Modifier.fillMaxWidth().background(
+                    Brush.verticalGradient(listOf(accent.copy(alpha = 0.09f), Color.Transparent))
+                ),
+                contentAlignment = Alignment.Center
+            ) { BottomSheetDefaults.DragHandle(color = Kf.Ink40) }
+        }
     ) {
         Text(
             text = title,
@@ -96,8 +119,12 @@ internal fun KfSheet(
             color = Kf.Ink100,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = Kf.Space.Margin, end = Kf.Space.Margin, bottom = Kf.Space.x2)
+            modifier = Modifier
+                .semantics { heading() }
+                .padding(horizontal = Kf.Space.Margin)
+                .padding(bottom = Kf.Space.x3)
         )
+        HorizontalDivider(color = RowDivider)
         content()
         Spacer(Modifier.height(Kf.Space.x4))
     }
@@ -119,6 +146,7 @@ internal fun ChoiceRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = RowMinHeight)
+            .background(if (selected) accent.copy(alpha = 0.09f) else Color.Transparent)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = Kf.Space.Margin, vertical = Kf.Space.x2),
         verticalAlignment = Alignment.CenterVertically
@@ -130,7 +158,12 @@ internal fun ChoiceRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
         Spacer(Modifier.width(Kf.Space.x3))
         Box(Modifier.size(CheckSize), contentAlignment = Alignment.Center) {
-            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = accent, modifier = Modifier.size(CheckSize))
+            if (selected) {
+                Icon(
+                    Icons.Rounded.Check, contentDescription = null, tint = SheetColor,
+                    modifier = Modifier.size(CheckSize).background(accent, RoundedCornerShape(6.dp)).padding(3.dp)
+                )
+            }
         }
     }
 }
@@ -156,4 +189,43 @@ internal fun SheetMessage(text: String, accent: Color, loading: Boolean = false)
         }
         Text(text, style = Kf.Type.Body15, color = Kf.Ink64)
     }
+}
+
+/** Filters only the library already loaded on the device. */
+@Composable
+internal fun LibrarySearch(
+    query: String,
+    hint: String,
+    accent: Color,
+    onQueryChange: (String) -> Unit
+) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        textStyle = Kf.Type.Body15,
+        placeholder = { Text(hint, style = Kf.Type.Body15, color = Kf.Ink64, maxLines = 1) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = accent) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = Kf.Ink100)
+                }
+            }
+        } else null,
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = ArtPlaceholder,
+            unfocusedContainerColor = ArtPlaceholder,
+            focusedTextColor = Kf.Ink100,
+            unfocusedTextColor = Kf.Ink100,
+            focusedBorderColor = accent,
+            unfocusedBorderColor = RowDivider,
+            cursorColor = accent
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Kf.Space.Margin, vertical = Kf.Space.x3)
+    )
 }

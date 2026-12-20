@@ -17,8 +17,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,20 +68,30 @@ fun PlaylistSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val latch = remember { PickLatch() }
+    var query by rememberSaveable { mutableStateOf("") }
+    val term = query.trim()
+    val results = remember(playlists, term) {
+        if (term.isEmpty()) playlists else playlists.filter { it.name.contains(term, ignoreCase = true) }
+    }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialListIndex(playlists, currentPlaylistId) { it.id })
 
-    KfSheet(title = title, sheetState = sheetState, onDismiss = onDismiss) {
+    KfSheet(accent = accent, title = title, sheetState = sheetState, onDismiss = onDismiss) {
+        if (playlists.isNotEmpty()) {
+            LibrarySearch(query, "Search playlists", accent) { query = it }
+        }
         if (playlists.isEmpty()) {
             SheetMessage("No playlists found", accent)
+        } else if (results.isEmpty()) {
+            SheetMessage("No matching playlists", accent)
         } else {
             LazyColumn(
-                state = listState,
+                state = if (term.isEmpty()) listState else key(term) { rememberLazyListState() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .selectableGroup()
             ) {
-                itemsIndexed(playlists, key = { _, pl -> pl.id }) { i, pl ->
+                itemsIndexed(results, key = { _, pl -> pl.id }) { i, pl ->
                     ChoiceRow(
                         selected = pl.id == currentPlaylistId,
                         accent = accent,
@@ -100,7 +115,7 @@ fun PlaylistSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (i < playlists.lastIndex) RowSeparator()
+                    if (i < results.lastIndex) RowSeparator()
                 }
             }
         }

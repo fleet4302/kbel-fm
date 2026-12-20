@@ -114,8 +114,8 @@ class RadioDisplayTest {
 
     // ---- tokens ----
 
-    // Every listed world (the lounges are shelved in v3.6.1).
-    private val themeIds = listOf("forest", "coast", "aurora", "christmas", "neon_city", "reef", "orbit", "night_drive")
+    // Every listed world.
+    private val themeIds = listOf("lounge_auto", "lounge_dark", "lounge_light", "forest", "coast", "aurora", "christmas", "neon_city", "reef", "orbit", "night_drive")
 
     @Test fun accentsAreThePerWorldColours() {
         val expected = mapOf(
@@ -131,9 +131,12 @@ class RadioDisplayTest {
         for ((id, c) in expected) for (dark in listOf(true, false)) assertEquals(id, c, Kf.accentFor(id, dark))
     }
 
-    @Test fun shelvedAndUnknownThemesUseTheDefaultWorldsAccent() {
-        // Shelved lounges and unknown ids are shown as the default world (night_drive), so they share its accent.
-        for (id in listOf("lounge_auto", "lounge_dark", "lounge_light", "lounge", "nope")) {
+    @Test fun unknownThemesUseTheDefaultWorldsAccent() {
+        assertEquals(Color(0xFFFFB966), Kf.accentFor("lounge_auto", true))
+        assertEquals(Color(0xFFD38931), Kf.accentFor("lounge_auto", false))
+        assertEquals(Color(0xFFFFB966), Kf.accentFor("lounge_dark", false))
+        assertEquals(Color(0xFFD38931), Kf.accentFor("lounge_light", true))
+        for (id in listOf("lounge", "nope")) {
             assertEquals(id, Kf.accentFor("night_drive", true), Kf.accentFor(id, true))
             assertEquals(id, Kf.accentFor("night_drive", false), Kf.accentFor(id, false))
         }
@@ -148,8 +151,8 @@ class RadioDisplayTest {
     }
 
     @Test fun accentsAreDistinctAndNotOnAirRed() {
-        val accents = themeIds.map { Kf.accentFor(it, true) }
-        assertEquals(themeIds.size, accents.toSet().size)
+        val accents = themeIds.filterNot { it == "lounge_auto" }.map { Kf.accentFor(it, true) }
+        assertEquals(accents.size, accents.toSet().size)
         assertTrue(Kf.OnAirRed !in accents)
     }
 

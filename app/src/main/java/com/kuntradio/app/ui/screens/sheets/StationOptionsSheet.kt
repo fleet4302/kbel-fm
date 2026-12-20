@@ -11,13 +11,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -28,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kuntradio.app.ui.design.Kf
 import kotlinx.coroutines.launch
 
@@ -58,17 +62,19 @@ fun StationOptionsSheet(
         { latch.pick { scope.launch { sheetState.hide() }.invokeOnCompletion { action() } } }
     }
 
-    KfSheet(title = showName, sheetState = sheetState, onDismiss = onDismiss) {
-        OptionRow("Episode", episodeLine, then(onEpisode))
-        RowSeparator()
-        OptionRow("Playlist", playlistLine, then(onPlaylist))
-        RowSeparator()
-        OptionRow("Pacing", pacingLine, then(onPacing))
+    KfSheet(accent = accent, title = showName, sheetState = sheetState, onDismiss = onDismiss) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            OptionRow("Episode", episodeLine, then(onEpisode), accent)
+            RowSeparator()
+            OptionRow("Playlist", playlistLine, then(onPlaylist), accent)
+            RowSeparator()
+            OptionRow("Pacing", pacingLine, then(onPacing), accent)
+        }
         Spacer(Modifier.height(Kf.Space.x4))
         // Accent fill with dark content, like the player's play button.
         Button(
             onClick = then(onTuneIn),
-            shape = CircleShape,
+            shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = PrimaryContent),
             contentPadding = PaddingValues(horizontal = Kf.Space.x6),
             modifier = Modifier
@@ -76,7 +82,7 @@ fun StationOptionsSheet(
                 .fillMaxWidth()
                 .heightIn(min = Kf.Space.Tap)
         ) {
-            Text("Tune in", style = Kf.Type.Label13, color = PrimaryContent)
+            Text("Tune in", style = Kf.Type.Body15, color = PrimaryContent)
         }
     }
 }
@@ -85,7 +91,7 @@ private val PrimaryContent = Color(0xFF0B0B0C)
 
 /** A navigation row: label over its current value, a chevron, at least 56 dp. */
 @Composable
-internal fun OptionRow(label: String, value: String, onClick: () -> Unit) {
+internal fun OptionRow(label: String, value: String, onClick: () -> Unit, accent: Color = Kf.Ink64) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -95,8 +101,8 @@ internal fun OptionRow(label: String, value: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Kf.Space.x1 / 2)) {
-            Text(label, style = Kf.Type.Body15, color = Kf.Ink100, maxLines = 1)
-            Text(value, style = Kf.Type.Caption12, color = Kf.Ink64, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(label.uppercase(), style = Kf.Type.Caption12.copy(letterSpacing = 1.sp), color = accent)
+            Text(value, style = Kf.Type.Body15, color = Kf.Ink100, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(
             Icons.AutoMirrored.Rounded.KeyboardArrowRight,

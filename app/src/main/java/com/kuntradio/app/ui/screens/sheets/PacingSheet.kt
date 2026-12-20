@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
@@ -58,7 +59,7 @@ fun PacingSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val emit: (PacingValues) -> Unit = { onChange(clampPacing(it)) }
 
-    KfSheet(title = title, sheetState = sheetState, onDismiss = onDismiss) {
+    KfSheet(accent = accent, title = title, sheetState = sheetState, onDismiss = onDismiss) {
         Column(
             Modifier
                 .weight(1f, fill = false)
@@ -71,12 +72,14 @@ fun PacingSheet(
             PacingSlider("Podcast maximum", "${values.maxPod} min", values.maxPod, MaxPodRange, accent) {
                 emit(values.copy(maxPod = it))
             }
+            RowSeparator()
             PacingSlider("Minimum songs", "${values.minSongs}", values.minSongs, MinSongsRange, accent) {
                 emit(values.copy(minSongs = it))
             }
             PacingSlider("Maximum songs", "${values.maxSongs}", values.maxSongs, MaxSongsRange, accent) {
                 emit(values.copy(maxSongs = it))
             }
+            RowSeparator()
             PacingSlider("Rewind on return", "${values.rewindSec}s", values.rewindSec, RewindRange, accent) {
                 emit(values.copy(rewindSec = it))
             }
@@ -151,7 +154,11 @@ private fun PacingSlider(
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(Kf.Space.x3))
-            Text(valueText, style = ValueStyle, color = accent, maxLines = 1)
+            Text(
+                valueText, style = ValueStyle, color = accent, maxLines = 1,
+                modifier = Modifier.background(accent.copy(alpha = 0.10f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 2.dp)
+            )
         }
         Slider(
             value = value.toFloat(),

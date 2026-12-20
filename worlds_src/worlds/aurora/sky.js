@@ -67,7 +67,8 @@ export function buildSky(S) {
         float tn = n1(u*.026 + uT*.07 + sd*31.);
         float top = min(1.5, (.22 + .78*tn*tn)*(1. + uTall));
         float ray = .3 + .7*(n1(u*.16*rf + uT*.42 + sd*57.)*.6 + n1(u*.53*rf - uT*.6 + sd*7.)*.4);   // rf: coarser rays on a sheet seen end on (many samples inside it)
-        float wave = 1. + .7*uFlare*exp(-pow((u - 900. + uFlare*1100.)/200., 2.));
+        float front = (u - 900. + uFlare*1100.)/200.;
+        float wave = 1. + .7*uFlare*exp(-front*front);
         float prof = smoothstep(0., .075, h)*(1.9*exp(-h*11.) + .75*exp(-1.8*h/top));
         float fade = 1. - smoothstep(FMAX*.7, FMAX, length(p.xz));
         return pal(h/(.4 + .6*top), uPink*ray)*(prof*patch_*ray*wave*act*fade);
@@ -79,6 +80,27 @@ export function buildSky(S) {
         if (abs(dg) < .08) { I = exp(-.25*(a + b)*(a + b)); s = .5; }
         else { I = .8862*(erfa(b) - erfa(a))/dg; s = mix(.5, clamp(-a/dg, 0., 1.), smoothstep(.3, 2.5, abs(dg))); }
         return shade(mix(p0, p1, s), R, act, rf)*I;
+      }
+      // A nearer fold in front of the distant arcs. Work in absolute sky angles
+      // so the fine rays stay fixed to the sky during swipes and in the ice.
+      vec3 nearFold(float az, float el){
+        float bend = sin(az*10. + uFold*.13);
+        float pleat = sin(az*24. + bend*1.4 - uFold*.21);
+        float base = .292 + .062*bend + .021*pleat;
+        float h = el - base;
+        float weight = (1. - smoothstep(.21, .54, abs(az)))*smoothstep(-.016, .007, h);
+        if (weight <= 0.) return vec3(0.);
+        float fan = az*(1. + .34*h) + .046*h*pleat;
+        float tuft = n1(fan*17. - uFold*.29 + 73.);
+        float ray = n1(fan*126. + uT*.43 + 11.);
+        float height = (.054 + .135*tuft)*(1. + .42*uTall);
+        float z = max(h, 0.)/height;
+        float veil = exp(-1.9*z)*(.18 + .82*ray*ray);
+        float hem = exp(-3200.*h*h);
+        vec3 tint = mix(vec3(.025,.92,.67), vec3(.46,.18,1.), smoothstep(.08,.95,z));
+        vec3 edge = mix(vec3(.22,1.,.49), vec3(1.,.27,.58), uPink*.68);
+        return weight*(.36 + .64*tuft)*(.56 + .44*uAct.w)*
+               (tint*veil*.72 + edge*hem*(.18 + .14*ray));
       }
       void main(){
         float az = uAzC + (vUv.x - .5)*2.*uAzHalf, el = vUv.y*uElMax;
@@ -100,6 +122,7 @@ export function buildSky(S) {
             p0 = p1; ga = ha; gb = hb; gc = hc;
           }
           acc *= dt*.05;
+          acc += nearFold(az, el);
           acc *= 1.6/(1. + .8*max(acc.g, max(acc.r, acc.b)));   // soft shoulder where a curtain is seen end on
         }
         gl_FragColor = vec4(acc*uGain*uStore, 1.);

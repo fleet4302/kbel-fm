@@ -105,10 +105,11 @@ function create(ctx) {
             float s = max(dot(n,uSunDir),0.);
             c += uSunCol*(pow(s,6.)*.28 + pow(s,40.)*.5 + pow(s,400.)*1.6 + smoothstep(.99955,.9998,s)*5.);
             float m = max(dot(n,uMoonDir),0.);
-            c += uMoonCol*(pow(m,24.)*.22 + pow(m,300.)*.5);
+            // Broad blue scattering around a pale inner corona in the canopy opening.
+            c += uMoonCol*(vec3(.38,.92,1.3)*pow(m,42.)*.34 + pow(m,240.)*.48 + pow(m,1300.)*.85);
             vec3 mx = normalize(cross(uMoonDir, vec3(0.,1.,0.))), my = cross(mx, uMoonDir);
-            vec2 uv = vec2(dot(n,mx), dot(n,my))/.0215;
-            float disc = smoothstep(1., .93, length(uv))*step(0., dot(n,uMoonDir));
+            vec2 uv = vec2(dot(n,mx), dot(n,my))/.033;
+            float disc = (1. - smoothstep(.95, 1., length(uv)))*step(0., dot(n,uMoonDir));
             float maria = .72 + .28*smoothstep(.3,.7, vn(uv*1.7 + vec2(3.1,7.7))*.65 + vn(uv*4.1)*.35);
             c = mix(c, uMoonCol*5.5*maria*(.75 + .25*sqrt(max(0.,1. - dot(uv,uv)))), disc*uNight);
             if (uNight > .01) {
@@ -258,17 +259,17 @@ function create(ctx) {
     // --- practical lights and the little glows: lantern, embers, tent, radio dial, mushrooms
     const lamp = 1 - smooth(-2, 12, el); // comes on as the sun gets low
     const breathe = 1 + (0.05 + 0.07 * energy) * Math.sin(t * 2.1) + 0.03 * Math.sin(t * 7.3) + 0.5 * env.pulse;
-    camp.lanLight.intensity = lamp * 3.4 * breathe;
-    camp.flameMat.color.setRGB(1, 0.62, 0.22).multiplyScalar(0.25 + lamp * 3.2 * breathe);
-    camp.lanGlow.opacity = lamp * 0.2 * breathe;
+    camp.lanLight.intensity = lamp * 4.6 * breathe;
+    camp.flameMat.color.setRGB(1, 0.55, 0.16).multiplyScalar(0.25 + lamp * 4.2 * breathe);
+    camp.lanGlow.opacity = lamp * 0.36 * breathe;
     camp.lantern.rotation.z = 0.035 * Math.sin(t * 0.9) + 0.05 * env.pulse * Math.sin(t * 5);
     const ember = (0.12 + 0.88 * lamp) * (0.8 + 0.2 * Math.sin(t * 1.3) * Math.sin(t * 0.7 + 1));
     camp.emberMat.color.setRGB(1, 0.3, 0.05).multiplyScalar(ember * 2.6);
-    camp.fireLight.intensity = ember * lamp * 1.6;
+    camp.fireLight.intensity = ember * lamp * 3.1;
     U.uEmber.value = ember;
     U.uSmoke.value = 0.35 + 0.5 * lamp;
     U.uSteam.value = 0.3 + 0.6 * win(h, 4.5, 10, 2) + 0.5 * lamp;
-    camp.tentMat.emissive.setRGB(1, 0.5, 0.16).multiplyScalar(lamp * 0.3 * (0.95 + 0.05 * Math.sin(t * 1.7)));
+    camp.tentMat.emissive.setRGB(1, 0.38, 0.075).multiplyScalar(lamp * (0.64 + 0.22 * ember));
     camp.dialMat.color.setRGB(1, 0.82, 0.5).multiplyScalar(lerp(0.5, 2.4, lamp) * (1 + (0.1 + 0.25 * energy) * Math.sin(t * 3.1)) + 1.5 * env.pulse);
     const glow = smooth(0.25, 0.9, night);
     U.uShroom.value = glow;

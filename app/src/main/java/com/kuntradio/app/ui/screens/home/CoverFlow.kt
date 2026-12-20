@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -25,7 +26,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -104,7 +107,8 @@ private val PoseScale = floatArrayOf(1f, 0.81f, 0.74f, 0.68f)
 private const val ReflectionFraction = 0.38f
 private const val ReflectionAlpha = 0.22f
 
-private val CoverShape = RoundedCornerShape(6.dp)
+private val CoverShape = RoundedCornerShape(9.dp)
+private val Sleeve = RoundedCornerShape(13.dp)
 private val CoverPlaceholder = Color(0xFF15171C)
 
 /** Settle spring: no bounce, about 300 ms from a standstill. */
@@ -152,11 +156,33 @@ internal fun rememberAnimationsEnabled(): Boolean {
 
 /** Show artwork via Coil, with a dark placeholder and podcast glyph when there is none. */
 @Composable
-internal fun CoverArt(imageUrl: String?, modifier: Modifier = Modifier) {
+internal fun CoverArt(imageUrl: String?, modifier: Modifier = Modifier, sleeve: String = "KBEL FM") {
     val context = LocalContext.current
     Box(modifier.background(CoverPlaceholder), contentAlignment = Alignment.Center) {
         if (imageUrl.isNullOrBlank()) {
-            Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = Kf.Ink40, modifier = Modifier.size(40.dp))
+            val dye = remember(sleeve) {
+                val inks = listOf(Color(0xFFD46B4E), Color(0xFF69B6B2), Color(0xFFF6BD62),
+                    Color(0xFFAD96E5), Color(0xFF85B2D8))
+                inks[Math.floorMod(sleeve.hashCode(), inks.size)]
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val d = size.minDimension
+                val ink = Color(0xFF10131A)
+                drawRect(Brush.linearGradient(listOf(dye, androidx.compose.ui.graphics.lerp(dye, ink, .65f))))
+                for (i in 0..15) {
+                    val x = d * (.06f + i * .021f)
+                    drawLine(ink.copy(alpha=.55f), Offset(x,0f), Offset(x,d), d*.007f)
+                }
+                drawCircle(Brush.sweepGradient(listOf(ink, Color(0xFF41434A), ink, ink,
+                    Color(0xFF383B42), ink)), d * .429f)
+                repeat(12) { i ->
+                    drawCircle(Color.White.copy(alpha=.09f),d*(.2f + i*.018f), style=Stroke(d*.002f))
+                }
+                drawCircle(dye, d*.162f)
+                drawCircle(ink,d*.135f,style=Stroke(d*.005f))
+                drawCircle(ink,d*.028f)
+                drawCircle(Color.White.copy(alpha=.8f),d*.012f)
+            }
         } else {
             val request = remember(imageUrl) { ImageRequest.Builder(context).data(imageUrl).crossfade(true).build() }
             AsyncImage(
@@ -274,7 +300,7 @@ fun CoverFlow(
     }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val coverDp = maxWidth * CentreCoverWidthFraction
+        val coverDp = minOf(maxWidth * CentreCoverWidthFraction, maxHeight, 360.dp)
         val coverPx = with(density) { coverDp.toPx() }
         val stepPx = coverPx * PoseX[1]
         val cameraPx = 12f * density.density
@@ -361,10 +387,25 @@ fun CoverFlow(
                             )
                     ) {
                         CoverArt(
-                            item.imageUrl,
-                            Modifier
+                            imageUrl = item.imageUrl,
+                            sleeve = item.id,
+                            modifier = Modifier
                                 .fillMaxSize()
-                                .shadow(16.dp, CoverShape)
+                                .shadow(18.dp, Sleeve)
+                                .background(Color(0xFF121416), Sleeve)
+                                .border(
+                                    1.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = .48f),
+                                            Color.White.copy(alpha = .09f),
+                                            if (i == c) accent.copy(alpha = .74f) else Kf.Ink40
+                                        )
+                                    ),
+                                    Sleeve
+                                )
+                                .padding(4.dp)
+                                .border(1.dp, Color.White.copy(alpha = .14f), CoverShape)
                                 .clip(CoverShape)
                                 .drawWithContent {
                                     drawContent()

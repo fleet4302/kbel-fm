@@ -278,9 +278,21 @@ export function buildSea(S) {
         float far = sst(40., 1500., dist);
         float gl = pow(nh, mix(520., 70., far))*mix(1., .22, far);
         col += uKeyCol*gl*(.55 + 2.2*spark*uSpark*(1. - far));
+        // Broken ribbons on the open water. Stretch the ripples across the
+        // view and let the moving wave slopes catch individual highlights.
+        vec2 rippleUV = xz*vec2(.024, .082) + vec2(.009, -.017)*uTime;
+        vec2 ripple = texture2D(uNoise, rippleUV).rg;
+        float fleck = smoothstep(.65, .87, ripple.x + .28*(ripple.y - .5));
+        float water = smoothstep(12., 60., s)*(1. - smoothstep(320., 850., dist));
+        float glitter = water*fleck*(.45 + .55*uSpark);
+        float alignment = max(dot(Rv.xz, uKeyDir.xz), 0.);
+        col += uKeyCol*glitter*(.032 + .19*alignment*alignment + .82*gl);
         // the lighthouse lamp laid down on the water
         vec3 Lp = uLampPos - vWp; float dl = length(Lp); Lp /= dl;
-        col += uLampCol*pow(max(dot(N, normalize(Lp + V)), 0.), 140.)/(1. + dl*dl*.00012);
+        float lamp = pow(max(dot(N, normalize(Lp + V)), 0.), 140.);
+        float lane = V.x*Lp.z - V.z*Lp.x + .35*N.x;
+        float trail = exp(-lane*lane*165.)*smoothstep(.1, .6, -dot(V.xz, Lp.xz));
+        col += uLampCol*(lamp + trail*(.045 + .95*glitter))/(1. + dl*dl*.00012);
         col = mix(col, uFoamCol*(.82 + .18*lace1), foam);
         // night surf: the broken water glows
         col += uBioCol*(crest*1.15 + foam*(.22 + .9*spark*(.6 + .4*sin(uTime*1.7 + spark*40.))));

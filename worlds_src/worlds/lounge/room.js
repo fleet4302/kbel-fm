@@ -1,7 +1,92 @@
 // The lounge room itself: shell with the round window, hi-fi credenza, speakers, arc lamp, chair, plant.
 // One build for both lounges; L (light) only changes woods, fabrics and plaster.
 import * as THREE from 'three';
-import { tex, rbox, tint, Puffs } from '../../kit.js';
+import { tex, rbox, tint, Puffs, makeRnd } from '../../kit.js';
+
+// A pair of washi pendants. The cord, lacquer caps and paper share a lathed
+// profile, with the suspension point at local y=0 for a very small pendulum arc.
+function pendants({ scene, anim, ENV, tod, ctx, dyn }, ceiling) {
+  const profile = [];
+  const point = (r, y) => profile.push(new THREE.Vector2(r, y - 1));
+  point(0, -0.34);
+  point(0.047, -0.34);
+  point(0.047, -0.31);
+  const steps = ctx.quality.tier === 'low' ? 16 : 32;
+  for (let i = 0; i <= steps; i++) {
+    const h = (2 * i) / steps - 1;
+    point(0.196 * Math.pow(1 - 0.95 * h * h, 0.42), h * 0.31);
+  }
+  point(0.048, 0.31);
+  point(0.048, 0.354);
+  point(0.009, 0.354);
+  point(0.009, 1);
+  const gain = { value: 0 };
+  const shades = dyn(new THREE.InstancedMesh(
+    new THREE.LatheGeometry(profile, steps),
+    new THREE.ShaderMaterial({
+      uniforms: { gain },
+      vertexShader: `varying vec3 local;
+        void main() {
+          local = position + vec3(0., 1., 0.);
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `uniform float gain;
+        varying vec3 local;
+        void main() {
+          float y = abs(local.y);
+          float front = clamp(local.z / .196, 0., 1.);
+          float rib = abs(fract(local.y * 32. + .5) - .5);
+          float aa = max(.01, fwidth(local.y) * 32.);
+          float paper = .83 + .17 * smoothstep(.015, .015 + aa, rib);
+          float core = (.36 + .64 * front) * (1. - .68 * smoothstep(.06, .32, y));
+          vec3 c = paper * (vec3(.32,.23,.14) * (.45 + front*.55) + vec3(1.28,.71,.31) * gain * core);
+          if (y >= .31) {
+            float band = 1. - smoothstep(.003, .008, abs(y - .321));
+            c = vec3(.017,.012,.009) + vec3(.66,.35,.09) * band * (.3 + gain);
+          }
+          gl_FragColor = vec4(c, 1.);
+        }`,
+    }),
+    2,
+  ));
+  shades.userData.noAO = true;
+  shades.frustumCulled = false;
+  shades.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(shades);
+
+  // The light on the slats and suspended dust share one additive batch.
+  const glow = new Puffs(2 + ctx.quality.count(38), { color: 0xffcc88 });
+  glow.mesh.material.blending = THREE.AdditiveBlending;
+  scene.add(glow.mesh);
+  const random = makeRnd(418);
+  const dust = Array.from({ length: ctx.quality.count(38) }, () => ({
+    x: random() * 2.6 - 1.3, y: random(), z: -1.8 + random() * 1.55,
+    rate: 0.025 + random() * 0.036, size: 0.01 + random() * 0.021,
+  }));
+  const pivot = new THREE.Object3D();
+  function hang(i, x, length, width, angle) {
+    pivot.position.set(x, ceiling, -1.62);
+    pivot.rotation.z = angle;
+    pivot.scale.set(width, length, width);
+    pivot.updateMatrix();
+    shades.setMatrixAt(i, pivot.matrix);
+    glow.set(i, x + length * Math.sin(angle), ceiling - length * Math.cos(angle), -2.14, width * 1.55, gain.value * .21);
+  }
+  anim.push((t) => {
+    const energy = ENV.energy ?? 0;
+    gain.value = tod.lamp * (.82 + .05 * energy + .15 * ENV.pulse);
+    const arc = .017 + .009 * energy;
+    hang(0, -.92, 1.18, 1.12, arc * Math.sin(.87 * t));
+    hang(1, -.50, .84, .74, arc * Math.sin(1.04 * t + .8));
+    shades.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < dust.length; i++) {
+      const d = dust[i], k = (d.y + d.rate * t) % 1;
+      const x = d.x + .09 * Math.sin(i + .42 * t) + .04 * ENV.drift;
+      const light = tod.day * .26 + gain.value * (.14 + .26 * Math.max(0, -x));
+      glow.set(i + 2, x, 1.5 + 2.3 * k, d.z, d.size, light * Math.sin(Math.PI * k));
+    }
+  });
+}
 
 /**
  * @param S shared lounge state (see ../lounge.js)
@@ -236,6 +321,7 @@ export function buildRoom(S, buildExterior) {
   }
 
   const { keyLight } = buildExterior({ W, ZB, HT, WIN });
+  pendants(S, HT);
   keyLight.castShadow = true;
   // The key never moves and the room is still: its shadow map is drawn once, not every frame.
   keyLight.shadow.autoUpdate = false;

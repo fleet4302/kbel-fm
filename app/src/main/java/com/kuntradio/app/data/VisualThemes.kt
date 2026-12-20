@@ -9,13 +9,13 @@ object VisualThemes {
     const val LOUNGE_DARK = "lounge_dark"
     const val LOUNGE_LIGHT = "lounge_light"
 
-    /** New installs, and anyone whose saved world is shelved or gone. */
+    /** New installs, and anyone whose saved world is gone. */
     const val DEFAULT = "night_drive"
 
-    /** v3.6.1: the lounges are shelved (code kept, not offered, never shown); see [migratedThemeId]. */
-    val shelved: Set<String> = setOf(LOUNGE_AUTO, LOUNGE_DARK, LOUNGE_LIGHT)
-
     val all: List<VisualTheme> = listOf(
+        VisualTheme(LOUNGE_AUTO, "Lounge Auto"),
+        VisualTheme(LOUNGE_DARK, "Lounge Dark"),
+        VisualTheme(LOUNGE_LIGHT, "Lounge Light"),
         VisualTheme("forest", "Forest"),
         VisualTheme("coast", "Coast"),
         VisualTheme("aurora", "Aurora"),
@@ -32,7 +32,7 @@ object VisualThemes {
 }
 
 /**
- * The world a saved theme id stands for (v3.6.1): a listed world is kept; the shelved lounges, the
+ * The world a saved theme id stands for: a listed world is kept. The
  * removed worlds (heaven, hell, desert, rooftop), unknown ids and no value at all are
  * [VisualThemes.DEFAULT] (night_drive). Idempotent.
  */

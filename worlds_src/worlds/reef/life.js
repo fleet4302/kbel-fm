@@ -313,30 +313,35 @@ export function buildLife(S, garden, boat) {
 
   // ================================================================ moon jellies (night)
   {
-    const n = Math.max(3, Q.count(9));
+    const drifting = Math.max(3, Q.count(9));
+    const n = drifting + 3;
     const jb = new Bag();
     const bell = (r, y0, sgn) => (u, v, p) => {
       const a = u * TAU,
         ph = v * 1.45;
-      p.set(Math.sin(ph) * Math.cos(a) * r, y0 + Math.cos(ph) * r * 0.62 * sgn, Math.sin(ph) * Math.sin(a) * r);
+      const hem = r * v ** 5 * Math.cos(8 * a);
+      const radius = Math.sin(ph) * r + 0.04 * hem;
+      p.set(radius * Math.cos(a), y0 + Math.cos(ph) * r * 0.62 * sgn - 0.065 * hem, radius * Math.sin(a));
     };
-    jb.add(surf(16, 6, bell(1, 0, 1), true), null, (q, o) => {
-      o.c.setScalar(smooth(0.9, 0.2, q.y / 0.62) * 0.9 + 0.1);
+    jb.add(surf(32, 8, bell(1, 0, 1), true), null, (q, o) => {
+      const rib = Math.max(0, Math.cos(8 * Math.atan2(q.z, q.x))) ** 4;
+      const fringe = 1 - smooth(0.14, 0.19, q.y);
+      o.c.setRGB(0.22 + rib * 0.68 + fringe, 0.32 + rib * 0.95 + fringe * 1.7, 0.52 + rib * 0.55 + fringe);
       o.g.setRGB(1, 0, 0);
     });
     jb.add(surf(12, 3, bell(0.5, -0.05, 0.6), true), null, (q, o) => {
-      o.c.setScalar(1.1);
+      o.c.setRGB(2.3, 0.75, 1.25);
       o.g.setRGB(1, 0, 0);
     });
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * TAU,
         r = 0.55 + 0.4 * (i % 2);
-      const g = new THREE.PlaneGeometry(0.07, 1, 1, 6);
+      const g = new THREE.PlaneGeometry(i % 2 ? 0.055 : 0.12, 1, 1, 8);
       g.translate(0, -0.5, 0);
       g.rotateY(a);
       g.translate(Math.cos(a) * r, 0.05, Math.sin(a) * r);
       jb.add(g, null, (q, o) => {
-        o.c.setScalar(0.55 * (1 + q.y * 0.6));
+        o.c.setRGB(1.25, 0.85, 1.0).multiplyScalar(1 + q.y * 0.72);
         o.g.setRGB(0, 1, 0);
       });
     }
@@ -347,7 +352,9 @@ export function buildLife(S, garden, boat) {
     g.setAttribute('color', base.attributes.color);
     g.setAttribute('aGlow', base.attributes.aGlow);
     const jd = new Float32Array(n * 4);
-    for (let i = 0; i < n; i++) jd.set([R(-4.5, 4.5), R(-9, 1.5), rnd(), R(0.1, 0.24)], i * 4);
+    for (let i = 0; i < drifting; i++) jd.set([R(-4.5, 4.5), R(-9, 1.5), rnd(), R(0.1, 0.24)], i * 4);
+    // A near family suspended in the current. Keep the distant population's seed sequence intact.
+    jd.set([-0.55, 2.45, 0.12, 0.32, 0.24, 2.15, 0.57, 0.19, 0.68, 1.95, 0.81, 0.13], drifting * 4);
     g.setAttribute('aJ', new THREE.InstancedBufferAttribute(jd, 4));
     g.instanceCount = n;
     out.JU = { uJelly: { value: new THREE.Color() } };
@@ -365,19 +372,33 @@ export function buildLife(S, garden, boat) {
               float life = fract(uTime*.0085*(.6 + aJ.z) + aJ.z*7.);
               float beat = sin(uTime*(1.1 + aJ.z*.5) + aJ.z*40.);
               vec3 p = position;
-              float rim = aGlow.x*smoothstep(.75, .0, p.y/.62);
+              float rim = 1. - smoothstep(0., .75, p.y/.62);
               p.xz *= 1. + rim*beat*.2; p.y *= 1. - aGlow.x*beat*.1;
               if (aGlow.y > .5) { float d = -p.y; p.xz *= 1. - .25*d*(1. + beat*.5); p.x += sin(uTime*1.2 + d*5. + aJ.z*9.)*.09*d; p.z += cos(uTime*.9 + d*4.)*.09*d; p.y *= 1.5; }
               vec3 c = vec3(aJ.x + sin(uTime*.07 + aJ.z*20.)*.6, .7 + life*(uSurfY - 1.4), aJ.y) + vec3(uFlow.x, 0., uFlow.y)*sin(uTime*.2 + aJ.z*5.)*.8;
+              bool nearJelly = aJ.y > 1.5;
+              if (nearJelly) {
+                float sway = uTime*.13 + aJ.z;
+                c = vec3(aJ.x + .26*sin(sway), 4.63 - aJ.z + .19*cos(sway + aJ.z*4.) - .055*beat, aJ.y + .18*cos(sway));
+                c.xz += uFlow.xy*.22*sin(uTime*.2);
+                float tilt = .21*sin(sway + aJ.z*5.);
+                p.xy = mat2(cos(tilt), sin(tilt), -sin(tilt), cos(tilt))*p.xy;
+                life = .5;
+              }
               vec3 wp = c + p*aJ.w;
               vec4 mv = viewMatrix*vec4(wp, 1.);
               vec3 nv = normalize(normalMatrix*normal); vec3 vd = normalize(-mv.xyz);
-              float fr = pow(1. - abs(dot(nv, vd)), 1.6);
-              vK = (.18 + .82*fr)*color.r*smoothstep(0., .08, life)*(1. - smoothstep(.9, 1., life))*(1. + .25*beat);
-              vC = exp(-uExt*(-mv.z));
+              float fr = pow(max(0., 1. - abs(dot(nv, vd))), 1.6);
+              vK = (.28 + .72*fr)*smoothstep(0., .08, life)*(1. - smoothstep(.9, 1., life))*(1. + .25*beat);
+              vC = color*exp(-uExt*(-mv.z));
+              if (nearJelly) vC *= vec3(1.35, 1.5, 1.1);
               gl_Position = projectionMatrix*mv;
             }`,
-          fragmentShader: `uniform vec3 uJelly; varying vec3 vC; varying float vK; void main(){ gl_FragColor = vec4(uJelly*vC*vK, 1.); }`,
+          fragmentShader: `uniform vec3 uJelly; varying vec3 vC; varying float vK;
+            void main(){
+              vec3 backlight = vec3(.085, .19, .21)*(1. - smoothstep(.05, .5, uJelly.b));
+              gl_FragColor = vec4((uJelly + backlight)*vC*vK, 1.);
+            }`,
         }),
       ),
     ).renderOrder = 22;

@@ -402,7 +402,7 @@ export function buildLand(S) {
     out.lampPos = new THREE.Vector3(L.position.x, L.position.y + (GY + 2.3) * LS, L.position.z);
 
     // two beams, opposite each other
-    const beamGeo = new THREE.CylinderGeometry(0.5, 17, 420, 18, 1, true);
+    const beamGeo = new THREE.CylinderGeometry(0.75, 29, 420, 18, 1, true);
     beamGeo.translate(0, -210, 0);
     beamGeo.rotateZ(Math.PI / 2); // axis along +x, narrow end at the origin
     const beamMat = new THREE.ShaderMaterial({
@@ -412,11 +412,18 @@ export function buildLand(S) {
       side: THREE.DoubleSide,
       uniforms: { uBeam: U.uBeam, uCol: { value: new THREE.Color(1, 0.86, 0.58) } },
       vertexShader: `varying float vK; varying vec3 vN; varying vec3 vV;
-        void main(){ vK = position.x/420.; vec4 wp = modelMatrix*vec4(position,1.); vN = normalize(mat3(modelMatrix)*normal); vV = normalize(cameraPosition - wp.xyz);
+        void main(){ vK = position.x/420.; vec4 wp = modelMatrix*vec4(position,1.); vN = normalize(mat3(modelMatrix)*normal); vV = cameraPosition - wp.xyz;
           gl_Position = projectionMatrix*viewMatrix*wp; }`,
       fragmentShader: `varying float vK; varying vec3 vN; varying vec3 vV; uniform float uBeam; uniform vec3 uCol;
-        void main(){ float rim = abs(dot(normalize(vN), normalize(vV))); float a = pow(rim, 1.6)*pow(max(1. - vK, 0.), 1.7)*smoothstep(0., .02, vK);
-          gl_FragColor = vec4(uCol*a*uBeam, 1.); }`,
+        void main(){
+          // A narrow ivory shaft inside a wider amber veil of sea mist.
+          float rim = clamp(abs(dot(normalize(vN), normalize(vV))), 0., 1.);
+          float core = pow(rim, 13.);
+          float veil = rim*rim;
+          float falloff = pow(max(1. - vK, 0.), 1.7)*smoothstep(0., .011, vK);
+          vec3 shaft = vec3(1., .95, .8)*core + uCol*.53*veil;
+          gl_FragColor = vec4(shaft*falloff*uBeam, 1.);
+        }`,
     });
     const beams = new THREE.Group();
     beams.position.set(0, GY + 2.3, 0);

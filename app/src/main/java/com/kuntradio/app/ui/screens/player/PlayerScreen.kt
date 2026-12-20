@@ -1,6 +1,14 @@
 package com.kuntradio.app.ui.screens.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -32,7 +40,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tv
@@ -89,7 +96,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.kuntradio.app.ui.design.DialStation
@@ -115,11 +121,11 @@ private const val SheetFadeMid = 0.80f
 private const val SheetFadeEnd = 0.95f
 private val SheetBottomPadding = 24.dp
 
-private val ArtSize = 72.dp
+private val ArtSize = 80.dp
 private val ArtCorner = 12.dp
 private val CoverCorner = 6.dp            // home cover's corner, where the flight starts
 private val ArtShape = RoundedCornerShape(ArtCorner)
-private val BarHeight = 4.dp
+private val BarHeight = 8.dp
 private val BarTrack = Color.White.copy(alpha = 0.18f)
 private val SideButtonHeight = 50.dp
 private val SideBorder = Color.White.copy(alpha = 0.24f)
@@ -200,7 +206,9 @@ fun PlayerScreen(
             }
         }
     }
-    BackHandler(onBack = requestClose)
+    var scenery by rememberSaveable { mutableStateOf(false) }
+    BackHandler { if (scenery) scenery = false else requestClose() }
+    LaunchedEffect(state.isError) { if (state.isError) scenery = false }
 
     // Leaving composition (closed, rotated, removed mid-drag) ends the dial's report: static must stop.
     val dialReport by rememberUpdatedState(onDialDragging)
@@ -228,7 +236,16 @@ fun PlayerScreen(
                 .background(Brush.verticalGradient(listOf(FadeColor.copy(alpha = TopScrimAlpha), FadeColor.copy(alpha = 0f))))
         )
 
+        if (scenery) {
+            SceneryPlayer(state, accent, { scenery = false }, live(onTogglePlayPause))
+            return@Box
+        }
         TopRow(
+            onScenery = live {
+                dragMhz = null
+                onDialDragging(null)
+                scenery = true
+            },
             state = state,
             accent = accent,
             onClose = requestClose,
@@ -244,6 +261,9 @@ fun PlayerScreen(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(top = 56.dp)
+                .verticalScroll(rememberScrollState())
                 .drawWithCache {
                     val rampEnd = (SheetFadeRamp.toPx() / size.height).coerceIn(0f, 1f)
                     val brush = Brush.verticalGradient(
@@ -263,10 +283,10 @@ fun PlayerScreen(
                     .fadeUp(p, risePx),
                 verticalAlignment = Alignment.Bottom
             ) {
-                val plain = remember(accent) { Kf.Type.Display34.copy(color = accent) }
+                val plain = remember(accent) { Kf.Type.Display34.copy(color = accent, fontSize = 44.sp, lineHeight = 50.sp) }
                 val glow = remember(accent, density) {
                     Kf.Type.Display34.copy(
-                        color = accent,
+                        fontSize = 44.sp, lineHeight = 50.sp, color = accent,
                         shadow = Shadow(accent.copy(alpha = 0.6f), Offset.Zero, with(density) { 18.dp.toPx() })
                     )
                 }
@@ -451,7 +471,7 @@ fun PlayerScreen(
                 BottomTab(Icons.AutoMirrored.Outlined.QueueMusic, "Playlist", live(onOpenPlaylists))
                 BottomTab(Icons.Outlined.Timer, "Pacing", live(onOpenPacing))
                 // Not red: signing off is not destructive (red is for ON AIR and destructive actions).
-                BottomTab(Icons.Outlined.PanTool, "Sign off", live(onSignOff))
+                BottomTab(Icons.Outlined.PowerSettingsNew, "Sign off", live(onSignOff))
             }
         }
     }
@@ -478,6 +498,7 @@ private fun TopRow(
     accent: Color,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
+    onScenery: () -> Unit,
     controlsEnabled: Boolean,
     dotAlpha: () -> Float,
     modifier: Modifier = Modifier
@@ -515,6 +536,9 @@ private fun TopRow(
             Text(label, style = TrackedCaption, color = Kf.Ink100, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
+        if (!state.isError) IconButton(onClick = onScenery, modifier = Modifier.size(Kf.Space.Tap)) {
+            Icon(Icons.Rounded.Fullscreen, "Show full scene", tint = Kf.Ink100)
+        }
         if (state.isOnAir || state.isPaused) SleepControl(accent, controlsEnabled)
         IconButton(onClick = onOpenSettings, modifier = Modifier.size(Kf.Space.Tap)) {
             Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Kf.Ink100)
@@ -531,9 +555,15 @@ private fun ProgressBar(progress: Float, accent: Color, modifier: Modifier = Mod
             .height(BarHeight)
             .semantics { progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f) }
     ) {
-        val r = CornerRadius(size.height / 2f)
-        drawRoundRect(BarTrack, cornerRadius = r)
-        if (value > 0f) drawRoundRect(accent, size = Size(size.width * value, size.height), cornerRadius = r)
+        // The illuminated segments measure actual programme progress, including partial steps.
+        val pitch = size.width / 48f
+        val width = pitch * .72f
+        repeat(48) { n ->
+            val at = Offset(n * pitch, 0f)
+            drawRect(BarTrack, at, Size(width, size.height))
+            val fraction = (48 * value - n).coerceIn(0f, 1f)
+            if (fraction > 0f) drawRect(accent, at, Size(width * fraction, size.height))
+        }
     }
 }
 
@@ -579,8 +609,10 @@ private fun Controls(
                 .align(Alignment.Center)
                 .size(PlaySize)
                 .pressFeedback(press)
+                .border(1.dp, accent.copy(alpha = .75f), CircleShape)
+                .padding(4.dp)
                 .clip(CircleShape)
-                .background(accent)
+                .background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(accent, Color.White, .27f), accent)))
                 .clickable(interactionSource = press, indication = LocalIndication.current,
                     role = Role.Button, onClick = onTogglePlayPause)
                 .semantics { contentDescription = description },
@@ -626,11 +658,11 @@ private fun SideButton(
         interactionSource = press,
         onClick = onClick,
         enabled = enabled,
-        shape = CircleShape,
+        shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, if (enabled) SideBorder else SideBorderDisabled),
         contentPadding = PaddingValues(horizontal = SidePaddingDp.dp),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = Color.Transparent,
+            containerColor = Color.White.copy(alpha = .065f),
             contentColor = Kf.Ink100,
             disabledContainerColor = Color.Transparent,
             disabledContentColor = Kf.Ink40
@@ -648,16 +680,49 @@ private fun SideButton(
     }
 }
 
-/** A thin outline symbol button; [label] is what screen readers say. */
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.BottomTab(icon: ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .weight(1f)
-            .heightIn(min = Kf.Space.Tap)
+    Column(
+        Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, contentDescription = label, tint = Kf.Ink64, modifier = Modifier.size(26.dp))
+        Icon(icon, null, tint = Kf.Ink100, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = Kf.Type.Caption12, color = Kf.Ink64, textAlign = TextAlign.Center)
+    }
+}
+
+/** Leave the WebGL world visible. Both Back and the canvas return to the tuner. */
+@Composable
+private fun SceneryPlayer(state: PlayerUiState, accent: Color, exit: () -> Unit, toggle: () -> Unit) {
+    Box(Modifier.fillMaxSize().clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null, onClickLabel = "Show tuner", onClick = exit
+    )) {
+        IconButton(onClick = exit, modifier = Modifier.align(Alignment.TopEnd)
+            .statusBarsPadding().padding(12.dp).size(48.dp).background(Color.Black.copy(alpha=.48f), CircleShape)) {
+            Icon(Icons.Rounded.FullscreenExit, "Exit full scene", tint = Color.White)
+        }
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, FadeColor.copy(alpha=.94f))))
+            .navigationBarsPadding().padding(start=22.dp, end=18.dp, top=72.dp, bottom=28.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(listOf(state.frequency.takeIf { it.isNotBlank() }?.let { "$it FM" }, state.callSign,
+                    if (state.isPaused) "PAUSED" else state.displayLine.uppercase())
+                    .filterNotNull().filter { it.isNotBlank() }.joinToString("  ·  "),
+                    style=Kf.Type.Caption12, color=accent, maxLines=1, overflow=TextOverflow.Ellipsis)
+                Spacer(Modifier.height(5.dp))
+                Text(state.title, style=Kf.Type.Title21, color=Kf.Ink100, maxLines=2, overflow=TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(14.dp))
+            val playing = state.isOnAir && !state.isPaused
+            IconButton(onClick=toggle, modifier=Modifier.size(52.dp).background(accent, CircleShape)) {
+                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (playing) "Pause" else "Play", tint=PlayIconTint)
+            }
+        }
     }
 }
 

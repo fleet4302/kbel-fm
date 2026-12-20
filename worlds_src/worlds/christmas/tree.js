@@ -195,6 +195,31 @@ export function buildTree(S) {
       glows.push({ p: [bx, y0 + yy - 0.05 + (r() - 0.5) * 0.1, bz], c, size: 0.4, grp: 0, ph: idx, seed: r() });
     }
   }
+  // Scalloped strings on the camera-facing boughs. Adjacent beads share a
+  // chase phase with their pendant so the music wave follows each swag.
+  const gold = [1, 0.57, 0.13], ice = [0.56, 0.9, 1];
+  for (const [height, spans] of [[8.65, 1], [6.95, 2], [5.1, 3], [3.1, 4]]) {
+    const radius = t.prof(height - 0.5) * 1.15 + 0.13;
+    const steps = 16 * spans;
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps - 0.5) * 2.48;
+      const bx = x + radius * Math.sin(a);
+      const by = y0 + height - 0.23 * (1 - Math.cos(TAU * i / 16));
+      const bz = z + radius * Math.cos(a);
+      const ph = height * 9 + i * 0.55;
+      const bead = (dx, dy, size, c) => {
+        glows.push({ p: [bx + dx, by + dy, bz], c, size, grp: 0, ph, seed: 0.5 + 0.4 * Math.sin(ph * 0.3) });
+      };
+      bead(0, 0, i % 4 ? 0.28 : 0.42, gold);
+      if (i % 16 !== 8) continue;
+      bead(0, -0.1, 0.23, gold);
+      bead(0, -0.39, 0.53, ice);
+      for (let k = 0; k < 6; k++) {
+        const angle = TAU * k / 6;
+        for (const d of [0.095, 0.19]) bead(d * Math.sin(angle), -0.39 + d * Math.cos(angle), 0.29, ice);
+      }
+    }
+  }
   // ---- baubles, and a few velvet bows
   const BAUBLE = [0xc8201c, 0xd9a02a, 0xcfd6de, 0x1f4fb0, 0xc8201c, 0xd9a02a, 0x7a1228];
   for (let i = 0; i < 120; i++) {
@@ -220,20 +245,24 @@ export function buildTree(S) {
   // ---- the star
   const star = new THREE.Group();
   {
-    const v = [],
+    const v = [], colors = [],
       ring = [];
     for (let k = 0; k < 10; k++) {
       const a = (k / 10) * TAU + Math.PI / 2,
-        rr = k % 2 ? 0.2 : 0.5;
+        rr = k % 2 ? 0.25 : 0.62;
       ring.push([Math.cos(a) * rr, Math.sin(a) * rr, 0]);
     }
     for (let k = 0; k < 10; k++) {
       const a = ring[k],
         b = ring[(k + 1) % 10];
       v.push(...a, ...b, 0, 0, 0.13, ...b, ...a, 0, 0, -0.13);
+      const face = k % 2 ? [0.72, 0.38, 0.13] : [1.35, 1.17, 0.92];
+      for (let side = 0; side < 2; side++) colors.push(...face, ...face, 1.6, 1.45, 1.3);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    M.star.vertexColors = true;
     g.computeVertexNormals();
     const body = new THREE.Mesh(g, M.star);
     body.castShadow = false;

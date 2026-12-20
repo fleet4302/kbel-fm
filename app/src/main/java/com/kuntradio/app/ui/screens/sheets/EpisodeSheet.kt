@@ -11,18 +11,20 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.kuntradio.app.spotify.SpotifyEpisode
-import com.kuntradio.app.ui.design.formatDurationMs
 import com.kuntradio.app.ui.design.Kf
+import com.kuntradio.app.ui.design.formatDurationMs
 import com.kuntradio.app.ui.design.friendlyDate
 import java.time.LocalDate
 
@@ -75,6 +77,11 @@ fun EpisodeSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val latch = remember { PickLatch() }
+    var query by rememberSaveable { mutableStateOf("") }
+    val term = query.trim()
+    val results = remember(listed, term) {
+        if (term.isEmpty()) listed else listed.filter { it.safeName.contains(term, ignoreCase = true) }
+    }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialListIndex(listed, currentEpisodeId) { it.id })
     // The list often arrives after the sheet opens (loading): scroll to the current episode once it does.
     var scrolledToCurrent by remember { mutableStateOf(listed.isNotEmpty()) }
@@ -85,18 +92,22 @@ fun EpisodeSheet(
         }
     }
 
-    KfSheet(title = title, sheetState = sheetState, onDismiss = onDismiss) {
+    KfSheet(accent = accent, title = title, sheetState = sheetState, onDismiss = onDismiss) {
+        if (listed.isNotEmpty()) {
+            LibrarySearch(query, "Search episodes", accent) { query = it }
+        }
         when {
             listed.isEmpty() && isLoading -> SheetMessage("Loading episodes…", accent, loading = true)
             listed.isEmpty() -> SheetMessage("No playable episodes", accent)
+            results.isEmpty() -> SheetMessage("No matching episodes", accent)
             else -> LazyColumn(
-                state = listState,
+                state = if (term.isEmpty()) listState else key(term) { rememberLazyListState() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .selectableGroup()
             ) {
-                itemsIndexed(listed, key = { _, ep -> ep.id }) { i, ep ->
+                itemsIndexed(results, key = { _, ep -> ep.id }) { i, ep ->
                     ChoiceRow(
                         selected = ep.id == currentEpisodeId,
                         accent = accent,
@@ -127,7 +138,7 @@ fun EpisodeSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (i < listed.lastIndex) RowSeparator()
+                    if (i < results.lastIndex) RowSeparator()
                 }
             }
         }

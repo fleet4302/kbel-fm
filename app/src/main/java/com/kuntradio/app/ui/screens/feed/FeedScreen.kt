@@ -11,13 +11,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -26,20 +29,30 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kuntradio.app.data.NewEpisode
 import com.kuntradio.app.ui.design.Kf
 import com.kuntradio.app.ui.screens.home.CoverArt
+import com.kuntradio.app.ui.screens.sheets.LibrarySearch
+import com.kuntradio.app.ui.screens.sheets.RowDivider
+import com.kuntradio.app.ui.screens.sheets.SheetColor
 import java.time.LocalDate
 
 /** Feed copy (Global Constraints / brief). */
@@ -48,8 +61,6 @@ internal const val FEED_EMPTY = "Nothing new in the last two weeks"
 private const val NEW_TAG = "NEW"
 private const val NEW_TAG_DESCRIPTION = "New episode"
 
-private val FeedBackground = Color(0xFF0D0F13)
-private val RowDivider = Color.White.copy(alpha = 0.08f)
 private val ArtSize = 56.dp
 private val ArtShape = RoundedCornerShape(8.dp)
 
@@ -67,12 +78,25 @@ fun FeedScreen(
     modifier: Modifier = Modifier
 ) {
     val today = remember { LocalDate.now() }
-    val sections = remember(items, today) { feedSections(items, today) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var unheardOnly by rememberSaveable { mutableStateOf(false) }
+    val term = query.trim()
+    val unfilteredState = rememberLazyListState()
+    val unheard = remember(items) { items.count { !it.heard } }
+    val sections = remember(items, today, term, unheardOnly) {
+        val matches = items.filter { episode ->
+            (!unheardOnly || !episode.heard) &&
+                (term.isEmpty() || episode.episodeName.contains(term, ignoreCase = true) ||
+                    episode.showName.contains(term, ignoreCase = true))
+        }
+        feedSections(matches, today)
+    }
     // Opaque edge to edge (status and navigation bars included), content inside the insets.
     Column(
         modifier
             .fillMaxSize()
-            .background(FeedBackground)
+            .background(SheetColor)
+            .imePadding()
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -88,7 +112,29 @@ fun FeedScreen(
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close new episodes", tint = Kf.Ink100)
             }
             Spacer(Modifier.width(Kf.Space.x1))
-            Text(FEED_TITLE, style = Kf.Type.Title21, color = Kf.Ink100, modifier = Modifier.semantics { heading() })
+            Text(FEED_TITLE, style = Kf.Type.Title21, color = Kf.Ink100, modifier = Modifier.weight(1f).semantics { heading() })
+            if (items.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .heightIn(min = Kf.Space.Tap)
+                        .clip(RoundedCornerShape(10.dp))
+                        .toggleable(unheardOnly, role = Role.Checkbox) { unheardOnly = it }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "$unheard unheard",
+                        style = Kf.Type.Caption12,
+                        color = if (unheardOnly) SheetColor else accent,
+                        modifier = Modifier
+                            .background(if (unheardOnly) accent else accent.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+        if (items.isNotEmpty()) {
+            LibrarySearch(query, "Search shows or episodes", accent) { query = it }
         }
         if (sections.isEmpty()) {
             Box(
@@ -98,24 +144,33 @@ fun FeedScreen(
                     .padding(horizontal = Kf.Space.Margin),
                 contentAlignment = Alignment.Center
             ) {
-                Text(FEED_EMPTY, style = Kf.Type.Body15, color = Kf.Ink64, textAlign = TextAlign.Center)
+                val message = when {
+                    items.isEmpty() -> FEED_EMPTY
+                    unheardOnly && unheard == 0 -> "All caught up"
+                    unheardOnly -> "No matching unheard episodes"
+                    else -> "No matching episodes"
+                }
+                Text(message, style = Kf.Type.Body15, color = Kf.Ink64, textAlign = TextAlign.Center)
             }
         } else {
+            val listState = if (term.isEmpty() && !unheardOnly) unfilteredState
+                else key(term, unheardOnly) { rememberLazyListState() }
             LazyColumn(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth(),
+                state = listState,
                 contentPadding = PaddingValues(bottom = Kf.Space.x6)
             ) {
                 for ((header, rows) in sections) {
                     item(key = "h:$header") {
                         Text(
-                            header,
-                            style = Kf.Type.Label13,
-                            color = Kf.Ink64,
+                            header.uppercase(),
+                            style = Kf.Type.Caption12.copy(letterSpacing = 1.3.sp),
+                            color = accent,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = Kf.Space.Margin, end = Kf.Space.Margin, top = Kf.Space.x5, bottom = Kf.Space.x2)
+                                .padding(start = Kf.Space.Margin, end = Kf.Space.Margin, top = Kf.Space.x3, bottom = Kf.Space.x2)
                                 .semantics { heading() }
                         )
                     }
@@ -136,7 +191,7 @@ private fun FeedRow(item: NewEpisode, accent: Color, onClick: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = 72.dp)
             .clickable(onClickLabel = "Choose a playlist", onClick = onClick)
-            .padding(horizontal = Kf.Space.Margin, vertical = Kf.Space.x2),
+            .padding(horizontal = Kf.Space.Margin, vertical = Kf.Space.x3),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CoverArt(item.imageUrl, Modifier.size(ArtSize).clip(ArtShape))
@@ -147,7 +202,10 @@ private fun FeedRow(item: NewEpisode, accent: Color, onClick: () -> Unit) {
                     NEW_TAG,
                     style = Kf.Type.Caption12,
                     color = accent,
-                    modifier = Modifier.semantics { contentDescription = NEW_TAG_DESCRIPTION }
+                    modifier = Modifier
+                        .background(accent.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .semantics { contentDescription = NEW_TAG_DESCRIPTION }
                 )
             }
             Text(

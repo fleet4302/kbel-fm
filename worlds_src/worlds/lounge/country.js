@@ -187,7 +187,7 @@ export function buildCountry(S) {
       }
       bladeFar.computeVertexNormals();
     }
-    const N = 46000,
+    const N = 41500,
       im = new THREE.InstancedMesh(blade, gm, N),
       imFar = new THREE.InstancedMesh(bladeFar, gm, N),
       m4 = new THREE.Matrix4(),

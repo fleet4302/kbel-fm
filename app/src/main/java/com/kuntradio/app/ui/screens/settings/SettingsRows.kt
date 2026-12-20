@@ -2,6 +2,7 @@ package com.kuntradio.app.ui.screens.settings
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,9 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -39,7 +42,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kuntradio.app.ui.design.Kf
+import com.kuntradio.app.ui.screens.sheets.RowDivider
 import com.kuntradio.app.ui.screens.sheets.RowMinHeight
 import com.kuntradio.app.ui.screens.sheets.SheetColor
 
@@ -49,19 +54,25 @@ internal val SettingsBackground = SheetColor
 /** Upper-case section title (THEME, RADIO, ACCOUNT), as in the v2 mock. */
 @Composable
 internal fun SectionTitle(text: String) {
-    Text(
-        text = text.uppercase(),
-        style = Kf.Type.Caption12,
-        color = Kf.Ink64,
-        modifier = Modifier
-            .padding(start = Kf.Space.Margin, end = Kf.Space.Margin, top = Kf.Space.x6, bottom = Kf.Space.x2)
-            .semantics { heading() }
-    )
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Kf.Space.Margin)
+            .padding(top = Kf.Space.x5, bottom = Kf.Space.x2),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = text.uppercase(),
+            style = Kf.Type.Caption12.copy(letterSpacing = 1.6.sp),
+            color = Kf.Ink64,
+            modifier = Modifier.semantics { heading() }
+        )
+        Spacer(Modifier.width(Kf.Space.x3))
+        HorizontalDivider(Modifier.weight(1f), color = RowDivider)
+    }
 }
 
 /** Label (15 sp, Ink100) over an optional one-line helper (13 sp, Ink64). */
 @Composable
-internal fun ColumnScope.RowTexts(label: String, helper: String?, helperColor: Color = Kf.Ink64, helperLines: Int = 1) {
+internal fun ColumnScope.RowTexts(label: String, helper: String?, helperColor: Color = Kf.Ink64, helperLines: Int = 2) {
     Text(label, style = Kf.Type.Body15, color = Kf.Ink100, maxLines = 2, overflow = TextOverflow.Ellipsis)
     if (!helper.isNullOrBlank()) {
         Text(helper, style = Kf.Type.Label13, color = helperColor, maxLines = helperLines, overflow = TextOverflow.Ellipsis)
@@ -81,6 +92,7 @@ internal fun SwitchRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = RowMinHeight)
+            .background(if (checked) accent.copy(alpha = 0.045f) else Color.Transparent)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = Kf.Space.Margin, vertical = Kf.Space.x2),
         verticalAlignment = Alignment.CenterVertically
@@ -132,7 +144,12 @@ internal fun InfoRow(
 /** A text action at the end of a row (≥48 dp tall), e.g. "Sign out", "Check for update". */
 @Composable
 internal fun RowAction(text: String, color: Color, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = Kf.Space.Tap)) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.heightIn(min = Kf.Space.Tap),
+        shape = RoundedCornerShape(10.dp)
+    ) {
         Text(text, style = Kf.Type.Label13, color = if (enabled) color else Kf.Ink40)
     }
 }
@@ -235,7 +252,9 @@ internal fun CopyRow(label: String, value: String, accent: Color, onCopy: () -> 
 @Composable
 internal fun settingsTextFieldColors(accent: Color): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = accent,
-    unfocusedBorderColor = Kf.Ink40,
+    unfocusedBorderColor = Kf.Ink100.copy(alpha = 0.22f),
+    focusedContainerColor = accent.copy(alpha = 0.05f),
+    unfocusedContainerColor = Kf.Ink100.copy(alpha = 0.04f),
     focusedTextColor = Kf.Ink100,
     unfocusedTextColor = Kf.Ink100,
     focusedLabelColor = accent,

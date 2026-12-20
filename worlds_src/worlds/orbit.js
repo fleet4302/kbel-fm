@@ -10,7 +10,7 @@ import { buildCupola } from './orbit/cupola.js';
 
 const ORBIT_S = 180;
 const DIP = Math.acos(1 / (1 + ALT)); // how far the horizon sits below the local horizontal
-const LIMB_UP = 14.5 * RAD; // where the limb crosses the view, above its centre
+const LIMB_UP = 11.5 * RAD; // leave sky above the limb for the passing station
 const YAW = 20 * RAD; // we look this far off the direction of flight, towards the winter pole
 const BETA = 13 * RAD; // sun above the orbit plane
 const hash = (n) => {
@@ -57,16 +57,8 @@ function create(ctx) {
   ctx.post.ao.radius = 0.16;
   ctx.post.ao.intensity = 0.95;
 
-  const platDir = new THREE.Vector3(Math.tan(-4.6 * RAD), Math.tan(LIMB_UP + 3.7 * RAD), -1).normalize();
-  const PLAT = platDir.clone().multiplyScalar(250);
-  sky.plat.position.copy(PLAT);
-  sky.plat.scale.setScalar(0.78);
-  sky.plat.rotation.set(0.5, 0.75, 0.28);
-  sky.plat.updateMatrixWorld(true);
-  const PORT = new THREE.Vector3(3.2, -2.2, 0).applyMatrix4(sky.plat.matrixWorld);
-  const portDown = new THREE.Vector3(0, -1, 0).transformDirection(sky.plat.matrixWorld);
-  sky.ferry.quaternion.copy(sky.plat.quaternion);
-  sky.ferry.scale.copy(sky.plat.scale);
+  const platDir = new THREE.Vector3(), dockPoint = new THREE.Vector3(), portDown = new THREE.Vector3();
+  sky.plat.scale.setScalar(1.45);
 
   const qI = new THREE.Quaternion(),
     qT = new THREE.Quaternion(),
@@ -202,7 +194,16 @@ function create(ctx) {
     sky.navR.color.setRGB(3.5, 0.25, 0.2).multiplyScalar(breathe * breathe);
     sky.navG.color.setRGB(0.25, 3.2, 0.7).multiplyScalar(breathe * breathe);
     sky.lampMat.color.setRGB(3.2, 2.2, 1.1).multiplyScalar(lerp(1, 0.35, lit));
+    // Relative orbit about local up keeps the station following the curved limb.
+    const phase = t * (2 * Math.PI / 96) - 0.8;
+    const dip = DIP - RAD * (3.5 + 1.3 * Math.cos(phase));
+    platDir.copy(HF).applyAxisAngle(UP, -0.16 * Math.sin(phase))
+      .multiplyScalar(Math.cos(dip)).addScaledVector(UP, -Math.sin(dip));
+    sky.plat.position.copy(platDir).multiplyScalar(224 + 25 * Math.sin(phase));
     sky.plat.rotation.set(0.5 + 0.03 * Math.sin(t * 0.05), 0.75 + 0.04 * Math.sin(t * 0.037 + 1), 0.28);
+    sky.plat.updateMatrixWorld(true);
+    dockPoint.set(3.2, -2.2, 0).applyMatrix4(sky.plat.matrixWorld);
+    portDown.set(0, -1, 0).transformDirection(sky.plat.matrixWorld);
     {
       let tf = (t + 205) % 360;
       if (ev === 'dock') tf = (t * 6) % 110;
@@ -217,9 +218,9 @@ function create(ctx) {
         f.scale.copy(sky.plat.scale);
         f.quaternion.copy(sky.plat.quaternion);
         v1.copy(portDown).applyAxisAngle(platDir, 0.25 * (d / 46));
-        f.position.copy(PORT).addScaledVector(v1, d);
+        f.position.copy(dockPoint).addScaledVector(v1, d);
         // the port sits 0.25 above the ferry's nose in its own frame
-        f.position.addScaledVector(portDown, 0.65 * sky.plat.scale.x * 0 + 0.5);
+        f.position.addScaledVector(portDown, 0.65 * sky.plat.scale.x);
       }
       sky.ferryNav.color.setRGB(3.4, 3.0, 2.4).multiplyScalar(d < 0 ? 0 : Math.pow(0.5 + 0.5 * Math.sin(t * 2.3), 3));
       // attitude jets: short cold puffs while it closes in

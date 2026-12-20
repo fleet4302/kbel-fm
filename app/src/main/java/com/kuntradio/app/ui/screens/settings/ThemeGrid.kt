@@ -9,9 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -19,8 +18,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,7 +37,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kuntradio.app.R
+import com.kuntradio.app.data.migratedThemeId
 import com.kuntradio.app.ui.design.Kf
 
 private val TileShape = RoundedCornerShape(12.dp)
@@ -67,11 +71,41 @@ private fun themePicture(id: String): Int = when (id) {
 }
 
 /**
- * Three across, 3:4 picture tiles laid out as plain rows (no lazy grid: this sits inside the
+ * Three across, compact picture tiles laid out as plain rows (no lazy grid: this sits inside the
  * screen's vertical scroll). Tapping a tile applies the theme immediately.
  */
 @Composable
 internal fun ThemeGrid(selectedTheme: String, accent: Color, onSelectTheme: (String) -> Unit) {
+    val current = migratedThemeId(selectedTheme)
+    val index = ThemeTiles.indexOfFirst { it.id == current }.coerceAtLeast(0)
+    val active = ThemeTiles[index]
+    val step: (Int) -> Unit = { delta ->
+        onSelectTheme(ThemeTiles[(index + delta + ThemeTiles.size) % ThemeTiles.size].id)
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Kf.Space.Margin)
+            .padding(bottom = TileGap)
+            .clip(TileShape)
+            .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.13f), Kf.Ink100.copy(alpha = 0.035f))))
+            .border(1.dp, accent.copy(alpha = 0.22f), TileShape),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(
+                "WORLD  ${(index + 1).toString().padStart(2, '0')} / ${ThemeTiles.size.toString().padStart(2, '0')}",
+                style = Kf.Type.Caption12.copy(letterSpacing = 1.sp), color = accent
+            )
+            Text(active.fullName, style = Kf.Type.Title21, color = Kf.Ink100)
+        }
+        IconButton(onClick = { step(-1) }) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous world", tint = Kf.Ink100)
+        }
+        IconButton(onClick = { step(1) }) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next world", tint = Kf.Ink100)
+        }
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -84,7 +118,7 @@ internal fun ThemeGrid(selectedTheme: String, accent: Color, onSelectTheme: (Str
                 row.forEach { tile ->
                     ThemeTileView(
                         tile = tile,
-                        selected = tile.id == selectedTheme,
+                        selected = tile.id == current,
                         accent = accent,
                         onClick = { onSelectTheme(tile.id) },
                         modifier = Modifier.weight(1f)
@@ -101,7 +135,7 @@ internal fun ThemeGrid(selectedTheme: String, accent: Color, onSelectTheme: (Str
 private fun ThemeTileView(tile: ThemeTile, selected: Boolean, accent: Color, onClick: () -> Unit, modifier: Modifier) {
     Box(
         modifier
-            .aspectRatio(3f / 4f)
+            .heightIn(min = 100.dp)
             .clip(TileShape)
             .background(Color.Black)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
@@ -112,7 +146,7 @@ private fun ThemeTileView(tile: ThemeTile, selected: Boolean, accent: Color, onC
             painter = painterResource(themePicture(tile.id)),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.matchParentSize()
         )
         Box(
             Modifier
@@ -121,7 +155,10 @@ private fun ThemeTileView(tile: ThemeTile, selected: Boolean, accent: Color, onC
                 .background(NameFade)
                 .padding(start = Kf.Space.x2, end = Kf.Space.x2, top = Kf.Space.x5, bottom = Kf.Space.x2)
         ) {
-            Text(tile.name, style = Kf.Type.Label13, color = Kf.Ink100, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tile.name, style = Kf.Type.Caption12, color = if (selected) accent else Kf.Ink100, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (!selected) {
+            Box(Modifier.matchParentSize().border(1.dp, Kf.Ink100.copy(alpha = 0.12f), TileShape))
         }
         if (selected) {
             Box(

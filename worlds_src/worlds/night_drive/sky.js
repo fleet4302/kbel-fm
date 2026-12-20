@@ -148,6 +148,91 @@ function cityTexture() {
   });
 }
 
+// Observation wheel on the breakwater. Rotate the steelwork about the axle,
+// but only translate the cabins so their floors stay level. One box batch.
+const PIER_AZ = -4.0 * RAD;
+const PIER_DIST = 890;
+function pierWheel(far, U, quality) {
+  const bars = [];
+  const bar = (x, y, z, w, h, d, angle, light, motion = 0, phase = 0) =>
+    bars.push({ x, y, z, w, h, d, angle, light, motion, phase });
+  const radius = 76, n = 32;
+  bar(0, -92, 0, 248, 12, 46, 0, 0);
+  bar(0, -86, 23, 248, 1.5, 1, 0, 1);
+  for (let i = -9; i <= 9; i++) bar(i * 13, -83, 19, 1.8, 3, 2, 0, 1);
+  for (const side of [-1, 1]) {
+    for (const z of [-8, 8]) {
+      bar(side * 21, -43, z, 5, 97, 5, side * .454, 0);
+      bar(side * 21, -43, z + 2.6, 1.3, 97, .5, side * .454, 2);
+    }
+    bar(side * 47, -80, 0, 24, 12, 19, 0, 0);
+    bar(side * 47, -79, 10, 21, 3, 1, 0, 1);
+  }
+  bar(0, 0, 0, 10, 10, 24, Math.PI / 4, 1);
+  for (let i = 0; i < n; i++) {
+    const a = TAU * i / n, mid = a + Math.PI / n;
+    const x = Math.cos(a), y = Math.sin(a);
+    const rim = (r, z, width, light) => {
+      const apothem = r * Math.cos(Math.PI / n);
+      bar(apothem * Math.cos(mid), apothem * Math.sin(mid), z, 2 * r * Math.sin(Math.PI / n) + .25, width, 1.8, mid, light, 1, a);
+    };
+    rim(radius, 0, 1.85, 3);
+    rim(radius - 6, 0, 1.25, 2);
+    if (quality.tier !== 'low') {
+      rim(radius, -5, 1.8, 0);
+      bar(x * radius, y * radius, -2.5, 1.4, 1.4, 6, a, 0, 1);
+    }
+    if (!(i % 2)) bar(38 * x, 38 * y, -1, 76, 1.2, 1, a, 2, 1, a);
+    // motion 2 orbits the hanger at a fixed radius, preserving the offset below it.
+    bar(radius * x, radius * y - 3, 2, 6, 6, 5, 0, 0, 2, a);
+    bar(radius * x, radius * y - 2.6, 4.6, 4.5, 3, .6, 0, i % 4 ? 1 : 3, 2, a);
+  }
+  const geo = new THREE.BoxGeometry();
+  const attrs = new THREE.InstancedBufferAttribute(new Float32Array(bars.length * 3), 3);
+  geo.setAttribute('aBar', attrs);
+  const material = new THREE.ShaderMaterial({
+    uniforms: { clockSec: U.uTime, gain: U.uCityGain, mist: U.uFogK, haze: U.uCityHaze, energy: U.uEnergy, beat: U.uPulse },
+    vertexShader: `attribute vec3 aBar;
+      uniform float clockSec, gain, mist, energy, beat;
+      uniform vec3 haze;
+      varying vec3 lit;
+      void main() {
+        vec4 p = instanceMatrix * vec4(position, 1.);
+        float a = aBar.z;
+        float spin = mod(clockSec, 144.) * .0436332313;
+        float s = sin(spin), c = cos(spin);
+        mat2 rot = mat2(c,s,-s,c);
+        if (aBar.y > 1.5) {
+          vec2 joint = 76. * vec2(cos(a),sin(a));
+          p.xy += rot * joint - joint;
+        } else if (aBar.y > .5) p.xy = rot * p.xy;
+        float wave = .5 + .5 * cos(3. * a - clockSec * .54);
+        vec3 lamp = vec3(1.,.61,.29);
+        if (aBar.x > 1.5) lamp = vec3(.1,.33,.46) * (.32 + .32 * wave);
+        if (aBar.x > 2.5) lamp = mix(vec3(.12,.64,.93),vec3(1.,.31,.15),wave) * (.65 + .24 * energy + .2 * beat);
+        vec3 steel = vec3(.009,.011,.022) + .14 * haze;
+        lit = mix(aBar.x < .5 ? steel : lamp * gain, haze, .14 + .8 * mist);
+        gl_Position = projectionMatrix * modelViewMatrix * p;
+      }`,
+    fragmentShader: `varying vec3 lit;
+      void main() { gl_FragColor = vec4(lit, 1.); }`,
+  });
+  const wheel = new THREE.InstancedMesh(geo, material, bars.length);
+  const part = new THREE.Object3D();
+  bars.forEach(({ x, y, z, w, h, d, angle, light, motion, phase }, i) => {
+    part.position.set(x, y, z);
+    part.rotation.z = angle;
+    part.scale.set(w, h, d);
+    part.updateMatrix();
+    wheel.setMatrixAt(i, part.matrix);
+    attrs.setXYZ(i, light, motion, phase);
+  });
+  wheel.position.set(Math.sin(PIER_AZ) * PIER_DIST, SEA_Y + 94, -Math.cos(PIER_AZ) * PIER_DIST);
+  wheel.rotation.y = -PIER_AZ + .27;
+  wheel.userData.dyn = true;
+  far.add(wheel);
+}
+
 export function buildSky(S) {
   const { backdrop, U, ctx } = S;
   const rnd = makeRnd(1984);
@@ -270,9 +355,14 @@ export function buildSky(S) {
         uFogCol: U.uFogCol,
         uFogK: U.uFogK,
         uSpark: U.uSpark,
+        uPier: { value: new THREE.Vector2(PIER_AZ, PIER_DIST) },
+        uHeading: U.uHeading,
+        uCityGain: U.uCityGain,
       },
       vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
       fragmentShader: `varying vec3 vW; uniform float uTime, uFogK, uSpark; uniform vec3 uZen, uHor, uMoonW, uSunW, uMoonCol, uSunCol, uSeaCol, uFogCol;
+        uniform vec2 uPier;
+        uniform float uHeading, uCityGain;
         ${GLSL_ND}
         void main(){
           vec3 toC = cameraPosition - vW; float dist = length(toC); vec3 V = toC/dist;
@@ -294,6 +384,17 @@ export function buildSky(S) {
           float gl = vn(p*.5 + vec2(uTime*.6, -uTime*.4))*vn(p*.21 - vec2(uTime*.3, uTime*.2));
           c += uMoonCol*(pow(md, 90.)*.55 + pow(md, 900.)*(1. + 14.*gl*uSpark)*lod*3.);
           c += uSunCol*(pow(sd, 60.)*.5 + pow(sd, 700.)*(1. + 10.*gl)*lod*2.);
+          // Broken light below the pier. Undo the far group's heading so
+          // the coloured streaks stay under the wheel around bends.
+          float az = uPier.x - uHeading;
+          vec2 axis = vec2(sin(az), -cos(az));
+          float along = dot(p, axis);
+          float across = dot(p, vec2(-axis.y,axis.x));
+          float band = across / max(along, 1.) + (h0 - .8) * .034;
+          float mask = (1. - smoothstep(.04,.10,abs(band))) * smoothstep(155.,510.,along)
+                     * (1. - smoothstep(uPier.y - 20.,uPier.y,along));
+          c += mix(vec3(.08,.42,.7),vec3(1.,.35,.12),.5 + .5*sin(band*74. - uTime*.54))
+             * mask * gl * gl * uCityGain * (1. - uFogK);
           float f = 1. - exp(-dist*(.00022 + .0012*uFogK));
           c = mix(c, mix(uHor, uFogCol, .35 + .65*uFogK), f);
           gl_FragColor = vec4(c, 1.);
@@ -307,6 +408,7 @@ export function buildSky(S) {
 
   // ---------- the far shore (turns with the heading)
   const far = new THREE.Group();
+  pierWheel(far, U, ctx.quality);
   far.userData.dyn = true;
   backdrop.add(far);
   const ridgeMats = [];

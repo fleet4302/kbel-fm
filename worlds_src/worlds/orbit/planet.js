@@ -329,8 +329,12 @@ export function buildPlanet(S) {
             col += cTw*twK*dens*(.55 + 3.2*fwd + uFlare*.8);
             col += vec3(1.3,.9,.6)*uFlare*dens*pow(max(mu,0.),60.)*1.4;
             float nightK = 1.-smoothstep(-.35,-.12,sT);
-            col += vec3(.22,.8,.3)*.11*exp(-pow((hgt-.017)/.0035,2.))*nightK;       // airglow
-            col += vec3(.5,.2,.1)*.03*exp(-pow((hgt-.03)/.006,2.))*nightK;
+            // Narrow oxygen layer below a diffuse violet cap. Square explicitly
+            // since the altitude offsets go negative below each emission peak.
+            float oxygen = (hgt-.015)/.0038;
+            float upper = (hgt-.026)/.008;
+            col += vec3(.034,.24,.18)*exp(-oxygen*oxygen)*nightK;
+            col += vec3(.067,.024,.145)*exp(-upper*upper)*nightK;
             al = clamp(dens*.75*(.3+.7*day), 0., .92);
           } else {
             float thc = sqrt(max(R*R - b*b, 0.));
@@ -345,6 +349,17 @@ export function buildPlanet(S) {
             col = cDay*day*(1.-twK*.8)*haze*(.75+.4*fwd)*(.6+.4*sN);
             col += vec3(1.4,.42,.1)*twK*haze*haze*(.07 + 1.2*fwd + uFlare*.6);
             al = haze*mix(.3, .85, day);
+          }
+          // A thin sunlit tangent fades into cobalt on the ground side.
+          // Use the same tangent normal on both sides of the silhouette.
+          if (abs(hgt) < .022) {
+            float light = dot(T, uSun)/b;
+            float dusk = 1.-smoothstep(.02,.23,abs(light+.09));
+            vec3 rim = mix(vec3(.025,.105,.34), vec3(.34,.92,1.6), smoothstep(-.24,.18,light));
+            rim = mix(rim, vec3(1.9,.58,.14), dusk);
+            float core = hgt/.0028;
+            col += rim * exp(-core*core) * (.92 + .45*uFlare);
+            col += vec3(.018,.08,.29)*exp(-abs(hgt)*225.);
           }
           gl_FragColor = vec4(col*uGlow, al);
         }`,
